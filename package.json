@@ -1,0 +1,19 @@
+{
+  "name": "relay-followup",
+  "version": "0.1.0",
+  "private": true,
+  "description": "React project follow-up workspace with optional DeepSeek extraction.",
+  "scripts": {
+    "dev": "npm run build && node server.mjs",
+    "build": "vite build",
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "type": "module",
+  "dependencies": {
+    "lucide-react": "^1.75.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^7.3.8"
+  }
+}
