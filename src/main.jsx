@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowUpRight, CheckCircle2, ChevronRight, Database, History, LayoutGrid, Menu, Plus, Search, Sparkles, X,
@@ -66,6 +66,7 @@ function App() {
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
+  const sourceInput = useRef(null);
   const { projects, tasks, imports } = workspace;
   const isHistory = section === 'history';
   const project = projects.find(({ id }) => id === activeProject);
@@ -209,11 +210,11 @@ function App() {
             <><Hero title="提取历史" description="回看导入的会议记录、群聊原文和已保存的待办。" history /><ImportHistory entries={imports} projects={projects} onOpen={(entry) => setDialog({ kind: 'import', entry })} onBack={() => openTasks()} /></>
           ) : (
             <>
-              <Hero title={project?.name || '项目待办'} description={project ? '查看这个项目的待办和需要确认的事项。' : '把群聊和会议记录里的行动项，变成可跟进的项目待办。'} />
+              <Hero title={project?.name || '项目待办'} description={project ? '查看这个项目的待办和需要确认的事项。' : '把群聊和会议记录里的行动项，变成可跟进的项目待办。'} onCapture={() => sourceInput.current?.focus()} />
               <Metrics counts={counts} filter={filter} onFilter={setFilter} />
               <div className="work-grid">
                 <TaskTable title={project?.name || '全部项目'} tasks={buckets[filter]} projects={projects} filter={filter} onFilter={setFilter} onToggle={toggleTask} onEdit={editTask} />
-                <Capture text={record} projectId={targetProject.id} projects={projects} model={runtime.model} busy={busy} error={error} onText={(value) => { setRecord(value); setError(''); }} onProject={setCaptureProject} onExtract={extract} />
+                <Capture text={record} projectId={targetProject.id} projects={projects} model={runtime.model} busy={busy} error={error} sourceInput={sourceInput} onText={(value) => { setRecord(value); setError(''); }} onProject={setCaptureProject} onExtract={extract} />
               </div>
             </>
           )}

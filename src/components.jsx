@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
+  ArrowDown, ArrowDownRight, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
   Clock3, FileText, Folder, History, ListTodo, LoaderCircle, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X,
 } from 'lucide-react';
 import { inputLimit } from './extraction.mjs';
@@ -17,27 +17,25 @@ export function ProjectDot({ color }) {
   return <span className={`project-dot ${color || 'violet'}`} aria-hidden="true" />;
 }
 
-export function Hero({ title, description, history = false }) {
+export function Hero({ title, description, history = false, onCapture }) {
   return (
-    <section className="hero">
+    <section className={`hero${history ? ' hero-history' : ''}`}>
       <div className="hero-content">
-        <div className="hero-label">{history ? <History size={14} /> : <Sparkles size={14} />} {history ? '记录追溯' : 'AI 项目跟进助手'}</div>
+        {!history && <div className="hero-label"><Sparkles size={14} /> AI 项目跟进助手</div>}
         <h1>{title}</h1>
         <p>{description}</p>
+        {onCapture && <button className="hero-action" type="button" onClick={onCapture}>从记录提取 <ArrowDownRight size={15} /></button>}
       </div>
-      <div className="hero-visual" aria-hidden="true">
+      {!history && <div className="hero-visual" aria-hidden="true">
         <span className="hero-orbit orbit-one" /><span className="hero-orbit orbit-two" />
-        <span className="paper paper-back"><i /><b /><b /></span>
-        <span className="paper paper-middle"><i /><b /><b /></span>
-        <span className="paper paper-front"><span className="paper-check"><Check size={15} strokeWidth={2.4} /></span><b /><b /></span>
-        <Sparkles className="hero-sparkle" size={27} strokeWidth={1.4} />
-      </div>
+        <img src="/images/relay-task-cards.webp" width="768" height="512" alt="" decoding="async" />
+      </div>}
     </section>
   );
 }
 
 const metrics = [
-  { id: 'all', label: '待办总数', icon: ClipboardList, tone: 'violet' },
+  { id: 'all', label: '待办总数', icon: ClipboardList, tone: 'leaf' },
   { id: 'pending', label: '进行中', icon: Clock3, tone: 'blue' },
   { id: 'done', label: '已完成', icon: CheckCircle2, tone: 'mint' },
   { id: 'review', label: '待确认', icon: CircleHelp, tone: 'peach' },
@@ -47,10 +45,9 @@ export function Metrics({ counts, filter, onFilter }) {
   return (
     <div className="metrics" aria-label="待办统计">
       {metrics.map(({ id, label, icon: Icon, tone }) => (
-        <button className={`metric-card ${filter === id && id !== 'all' ? 'metric-active' : ''}`} key={id} onClick={() => onFilter(id)} aria-pressed={filter === id}>
-          <span className={`metric-icon ${tone}`}><Icon size={19} strokeWidth={1.8} /></span>
+        <button className={`metric-card${filter === id ? ' metric-active' : ''}`} key={id} onClick={() => onFilter(id)} aria-pressed={filter === id}>
           <span className="metric-text"><span>{label}</span><strong>{counts[id]}</strong></span>
-          <ArrowUpRight className="metric-arrow" size={15} />
+          <span className={`metric-icon ${tone}`}><Icon size={20} strokeWidth={1.75} /></span>
         </button>
       ))}
     </div>
@@ -102,8 +99,7 @@ export function TaskTable({ tasks, projects, title, filter, onFilter, onToggle, 
   );
 }
 
-export function Capture({ text, projectId, projects, model, busy, error, onText, onProject, onExtract }) {
-  const source = useRef(null);
+export function Capture({ text, projectId, projects, model, busy, error, onText, onProject, onExtract, sourceInput }) {
   return (
     <section className="card capture-card" aria-labelledby="capture-heading">
       <div className="card-header capture-header">
@@ -114,9 +110,9 @@ export function Capture({ text, projectId, projects, model, busy, error, onText,
       <form className="capture-form" onSubmit={onExtract}>
         <div className="field-heading">
           <label htmlFor="source-text">原始记录</label>
-          <button className="text-button sample-button" type="button" disabled={busy || Boolean(text.trim())} onClick={() => { onText(sampleText); source.current?.focus(); }}><FileText size={14} /> 填入示例</button>
+          <button className="text-button sample-button" type="button" disabled={busy || Boolean(text.trim())} onClick={() => { onText(sampleText); sourceInput.current?.focus(); }}><FileText size={14} /> 填入示例</button>
         </div>
-        <textarea ref={source} id="source-text" placeholder={'在这里粘贴讨论记录…\n\n例如小李周五前发首页初稿。'} rows="6" maxLength={inputLimit} value={text} onChange={(event) => onText(event.target.value)} disabled={busy} />
+        <textarea ref={sourceInput} id="source-text" placeholder={'在这里粘贴讨论记录…\n\n例如小李周五前发首页初稿。'} rows="6" maxLength={inputLimit} value={text} onChange={(event) => onText(event.target.value)} disabled={busy} />
         <div className="length-counter">{text.length.toLocaleString('zh-CN')} / {inputLimit.toLocaleString('zh-CN')}</div>
         <label className="field"><span>保存到项目</span>
           <span className="select-frame"><Folder size={16} /><select value={projectId} onChange={(event) => onProject(event.target.value)} disabled={busy}>
