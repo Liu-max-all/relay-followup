@@ -22,6 +22,31 @@ test('quotes must appear in the input and unsupported fields stay blank', () => 
   assert.deepEqual(tasks, [{ title: '整理上线检查清单', source, owner: '', due: '周五前' }]);
 });
 
+test('demo treats version numbers as title text and captures dayparts', () => {
+  const tasks = extractDemoTasks([
+    '待办：部署 v2.1.0。',
+    '部署接口 api/v1/2。',
+    '张伟今天下午发评审邮件。',
+    '发布测试报告，负责人：李明，截止日期：周五。',
+  ].join('\n'));
+  assert.deepEqual(tasks.map(({ title, owner, due }) => [title, owner, due]), [
+    ['部署 v2.1.0', '', ''],
+    ['部署接口 api/v1/2', '', ''],
+    ['发评审邮件', '张伟', '今天下午'],
+    ['发布测试报告', '李明', '周五'],
+  ]);
+});
+
+test('marks model wording with weak support even when the quoted source is real', () => {
+  const source = '小李周五前发首页初稿。';
+  const tasks = validateModelTasks({ tasks: [
+    { title: '取消首页改版', source, owner: '小李', due: '周五前' },
+    { title: '发送首页初稿', source, owner: '小李', due: '周五前' },
+  ] }, source);
+  assert.equal(tasks[0].weakEvidence, true);
+  assert.equal(tasks[1].weakEvidence, undefined);
+});
+
 test('the DeepSeek adapter requests JSON and verifies the returned quote', async () => {
   const text = '李明周三前发布测试报告。';
   const task = { title: '发布测试报告', owner: '李明', due: '周三前', source: text };

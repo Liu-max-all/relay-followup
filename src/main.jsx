@@ -6,6 +6,7 @@ import {
 import {
   Capture, Hero, ImportDialog, ImportHistory, Metrics, ProjectDialog, ProjectDot, ReviewDialog, SearchDialog, TaskDialog, TaskTable,
 } from './components.jsx';
+import { isOverdue, parseDeadline, taskDeadline, todayInShanghai } from './deadlines.mjs';
 import { extractDemoTasks } from './extraction.mjs';
 import { loadWorkspace, needsReview, projectColors, storageKey } from './workspace.mjs';
 import './styles.css';
@@ -59,11 +60,14 @@ function App() {
   const [section, setSection] = useState('tasks');
   const [activeProject, setActiveProject] = useState('all');
   const [filter, setFilter] = useState('all');
+  const [sortByDue, setSortByDue] = useState(false);
   const [captureProject, setCaptureProject] = useState(workspace.projects[0].id);
   const [record, setRecord] = useState('');
+  const [recordDate, setRecordDate] = useState(todayInShanghai);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [dialog, setDialog] = useState(null);
+  const [pendingReview, setPendingReview] = useState(null);
   const [notice, setNotice] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const sourceInput = useRef(null);
@@ -72,12 +76,16 @@ function App() {
   const project = projects.find(({ id }) => id === activeProject);
   const title = isHistory ? '提取历史' : project?.name || '全部待办';
   const currentTasks = project ? tasks.filter((task) => task.projectId === project.id) : tasks;
+  const today = todayInShanghai();
   const buckets = {
     all: currentTasks,
     pending: currentTasks.filter((task) => !task.done),
     done: currentTasks.filter((task) => task.done),
     review: currentTasks.filter(needsReview),
+    overdue: currentTasks.filter((task) => isOverdue(task, today)),
   };
+  const visibleTasks = sortByDue ? [...buckets[filter]].sort((left, right) =>
+    (taskDeadline(left) || '9999-12-32').localeCompare(taskDeadline(right) || '9999-12-32')) : buckets[filter];
   const counts = Object.fromEntries(Object.entries(buckets).map(([key, entries]) => [key, entries.length]));
   const targetProject = projects.find(({ id }) => id === captureProject) ?? projects[0];
 
@@ -131,11 +139,11 @@ function App() {
   }
 
   function newTask() {
-    setDialog({ kind: 'task', initial: { title: '', owner: '', due: '', projectId: project?.id ?? targetProject.id, done: false } });
+    setDialog({ kind: 'task', initial: { title: '', owner: '', due: '', dueDate: '', projectId: project?.id ?? targetProject.id, done: false } });
   }
 
   function saveTask(draft) {
-    const entry = { ...draft, title: draft.title.trim(), owner: draft.owner.trim(), due: draft.due.trim(), id: draft.id ?? crypto.randomUUID() };
+    const entry = { ...draft, title: draft.title.trim(), owner: draft.owner.trim(), dueDate: taskDeadline(draft), id: draft.id ?? crypto.randomUUID() };
     if (!entry.title) return;
     const nextTasks = draft.id ? tasks.map((task) => task.id === draft.id ? { ...entry, done: task.done } : task) : [entry, ...tasks];
     save({ ...workspace, tasks: nextTasks }, draft.id ? '待办已更新' : '待办已创建');
@@ -162,7 +170,7 @@ function App() {
   async function extract(event) {
     event.preventDefault();
     const text = record.trim();
-    if (!text || busy) return;
+    if (!text || busy || pendingReview || !recordDate) return;
     setBusy(true);
     setError('');
     try {
@@ -178,7 +186,11 @@ function App() {
         setError('没有识别到明确待办。可以补充具体行动，或手动新建待办。');
         return;
       }
-      setDialog({ kind: 'review', result: { ...result, text, projectId: targetProject.id } });
+      setPendingReview({
+        ...result, text, recordDate, projectId: targetProject.id,
+        tasks: result.tasks.map((task) => ({ ...task, dueDate: parseDeadline(task.due, recordDate) })),
+      });
+      setDialog((current) => current ?? { kind: 'review' });
     } catch (failure) {
       setError(failure.message || '暂时无法提取，请稍后再试。');
     } finally {
@@ -186,15 +198,25 @@ function App() {
     }
   }
 
-  function saveExtracted(selected) {
-    const { result } = dialog;
-    const created = selected.map(({ title, owner, due, source }) => ({
-      id: crypto.randomUUID(), title: title.trim(), owner: owner.trim(), due: due.trim(), source, projectId: result.projectId, done: false,
+  function updateReview(index, field, value) {
+    setPendingReview((current) => ({
+      ...current,
+      tasks: current.tasks.map((task, row) => row === index ? { ...task, [field]: value } : task),
     }));
-    const imported = { id: crypto.randomUUID(), projectId: result.projectId, text: result.text, mode: result.mode, at: new Date().toISOString(), tasks: created };
+  }
+
+  function saveExtracted(selected) {
+    const { projectId, text, mode, recordDate: importedDate } = pendingReview;
+    const created = selected.map((task) => ({
+      id: crypto.randomUUID(), title: task.title.trim(), owner: task.owner.trim(), due: task.due,
+      dueDate: taskDeadline(task), source: task.source, projectId, done: false,
+    }));
+    const imported = { id: crypto.randomUUID(), projectId, text, mode, recordDate: importedDate, at: new Date().toISOString(), tasks: created };
     save({ ...workspace, tasks: [...created, ...tasks], imports: [imported, ...imports] }, `已保存 ${created.length} 条待办`);
+    setPendingReview(null);
     setRecord('');
-    openTasks(project ? result.projectId : 'all');
+    setRecordDate(todayInShanghai());
+    openTasks(project ? projectId : 'all');
     close();
   }
 
@@ -210,11 +232,15 @@ function App() {
             <><Hero title="提取历史" description="回看导入的会议记录、群聊原文和已保存的待办。" history /><ImportHistory entries={imports} projects={projects} onOpen={(entry) => setDialog({ kind: 'import', entry })} onBack={() => openTasks()} /></>
           ) : (
             <>
-              <Hero title={project?.name || '项目待办'} description={project ? '查看这个项目的待办和需要确认的事项。' : '把群聊和会议记录里的行动项，变成可跟进的项目待办。'} onCapture={() => sourceInput.current?.focus()} />
+              <Hero title={project?.name || '项目待办'} description={project ? '查看这个项目的待办和需要确认的事项。' : '把群聊和会议记录里的行动项，变成可跟进的项目待办。'}
+                captureLabel={pendingReview ? '继续核对' : '从记录提取'} onCapture={() => pendingReview ? setDialog({ kind: 'review' }) : sourceInput.current?.focus()} />
               <Metrics counts={counts} filter={filter} onFilter={setFilter} />
               <div className="work-grid">
-                <TaskTable title={project?.name || '全部项目'} tasks={buckets[filter]} projects={projects} filter={filter} onFilter={setFilter} onToggle={toggleTask} onEdit={editTask} />
-                <Capture text={record} projectId={targetProject.id} projects={projects} model={runtime.model} busy={busy} error={error} sourceInput={sourceInput} onText={(value) => { setRecord(value); setError(''); }} onProject={setCaptureProject} onExtract={extract} />
+                <TaskTable title={project?.name || '全部项目'} tasks={visibleTasks} projects={projects} today={today} overdueCount={counts.overdue} filter={filter} sortByDue={sortByDue} onFilter={setFilter} onSort={() => setSortByDue((current) => !current)} onToggle={toggleTask} onEdit={editTask} />
+                <Capture text={record} projectId={pendingReview?.projectId ?? targetProject.id} projects={projects} model={runtime.model}
+                  busy={busy} pendingCount={pendingReview?.tasks.length ?? 0} error={error} sourceInput={sourceInput} recordDate={recordDate}
+                  onText={(value) => { setRecord(value); setError(''); }} onProject={setCaptureProject} onDate={setRecordDate} onExtract={extract}
+                  onReview={() => setDialog({ kind: 'review' })} onDiscard={() => setPendingReview(null)} />
               </div>
             </>
           )}
@@ -222,7 +248,7 @@ function App() {
       </div>
       {dialog?.kind === 'task' && <TaskDialog key={dialog.initial.id ?? 'new'} initial={dialog.initial} projects={projects} onClose={close} onSave={saveTask} onDelete={deleteTask} />}
       {dialog?.kind === 'project' && <ProjectDialog projects={projects} onClose={close} onSave={addProject} />}
-      {dialog?.kind === 'review' && <ReviewDialog result={dialog.result} project={projects.find(({ id }) => id === dialog.result.projectId)} onClose={close} onSave={saveExtracted} />}
+      {dialog?.kind === 'review' && pendingReview && <ReviewDialog result={pendingReview} project={projects.find(({ id }) => id === pendingReview.projectId)} existingTasks={tasks} onChange={updateReview} onClose={close} onSave={saveExtracted} />}
       {dialog?.kind === 'import' && <ImportDialog entry={dialog.entry} project={projects.find(({ id }) => id === dialog.entry.projectId)} onClose={close} />}
       {dialog?.kind === 'search' && <SearchDialog tasks={tasks} projects={projects} onClose={close} onSelect={editTask} />}
       {notice && <div role="status" className={`toast ${notice.error ? 'toast-error' : ''}`}>{notice.error ? <ArrowUpRight size={18} /> : <CheckCircle2 size={18} />}<span>{notice.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={15} /></button></div>}

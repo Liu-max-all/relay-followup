@@ -1,3 +1,5 @@
+import { parseDeadline, taskDeadline, todayInShanghai } from './deadlines.mjs';
+
 export const storageKey = 'relay-followup-workspace-v1';
 export const projectColors = ['violet', 'blue', 'peach', 'mint', 'pink'];
 
@@ -8,6 +10,7 @@ export const sampleText = `【官网改版周会】
 下次会议时间另行通知。`;
 
 export function initialWorkspace() {
+  const referenceDate = todayInShanghai();
   return {
     projects: [
       { id: 'website', name: '官网改版', color: 'violet' },
@@ -22,7 +25,7 @@ export function initialWorkspace() {
       { id: 'sample-5', title: '同步测试包给体验组', projectId: 'mobile', owner: '周遥', due: '今天', done: false },
       { id: 'sample-6', title: '输出品牌活动视觉方向', projectId: 'campaign', owner: '陈安', due: '周三前', done: true },
       { id: 'sample-7', title: '汇总竞品首页截图', projectId: 'website', owner: '小李', due: '周二前', done: true },
-    ],
+    ].map((task) => ({ ...task, dueDate: parseDeadline(task.due, referenceDate) })),
     imports: [],
   };
 }
@@ -39,7 +42,7 @@ export function loadWorkspace() {
   return initialWorkspace();
 }
 
-export const needsReview = (task) => !task.done && (!task.owner || !task.due);
+export const needsReview = (task) => !task.done && (!task.owner || !taskDeadline(task));
 
 export function formatImportedAt(value) {
   return new Intl.DateTimeFormat('zh-CN', {

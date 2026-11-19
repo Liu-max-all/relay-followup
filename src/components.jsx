@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowDownRight, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
+  ArrowDown, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
   Clock3, FileText, Folder, History, ListTodo, LoaderCircle, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X,
 } from 'lucide-react';
+import { taskDeadline } from './deadlines.mjs';
+import { findDuplicateTask } from './duplicates.mjs';
 import { inputLimit } from './extraction.mjs';
 import { formatImportedAt, sampleText } from './workspace.mjs';
 
@@ -11,20 +13,21 @@ export const filters = [
   { id: 'pending', label: '进行中' },
   { id: 'done', label: '已完成' },
   { id: 'review', label: '待确认' },
+  { id: 'overdue', label: '已逾期' },
 ];
 
 export function ProjectDot({ color }) {
   return <span className={`project-dot ${color || 'violet'}`} aria-hidden="true" />;
 }
 
-export function Hero({ title, description, history = false, onCapture }) {
+export function Hero({ title, description, history = false, captureLabel = '从记录提取', onCapture }) {
   return (
     <section className={`hero${history ? ' hero-history' : ''}`}>
       <div className="hero-content">
         {!history && <div className="hero-label"><Sparkles size={14} /> AI 项目跟进助手</div>}
         <h1>{title}</h1>
         <p>{description}</p>
-        {onCapture && <button className="hero-action" type="button" onClick={onCapture}>从记录提取 <ArrowDownRight size={15} /></button>}
+        {onCapture && <button className="hero-action" type="button" onClick={onCapture}>{captureLabel} <Sparkles size={15} /></button>}
       </div>
       {!history && <div className="hero-visual" aria-hidden="true">
         <span className="hero-orbit orbit-one" /><span className="hero-orbit orbit-two" />
@@ -54,11 +57,11 @@ export function Metrics({ counts, filter, onFilter }) {
   );
 }
 
-export function TaskTable({ tasks, projects, title, filter, onFilter, onToggle, onEdit }) {
+export function TaskTable({ tasks, projects, title, today, overdueCount, filter, sortByDue, onFilter, onSort, onToggle, onEdit }) {
   return (
     <section className="card task-card" aria-labelledby="task-heading">
       <div className="card-header task-header">
-        <div className="card-heading"><h2 id="task-heading">待办列表</h2><p>{title} <span className="mid-dot">·</span> {tasks.length} 项</p></div>
+        <div className="card-heading"><h2 id="task-heading">待办列表</h2><p>{title} <span className="mid-dot">·</span> {tasks.length} 项{overdueCount > 0 && <span className="overdue-count"> · {overdueCount} 项逾期</span>}</p></div>
         <label className="small-select">
           <span className="sr-only">筛选待办状态</span><ListTodo size={15} />
           <select value={filter} onChange={(event) => onFilter(event.target.value)}>
@@ -70,10 +73,14 @@ export function TaskTable({ tasks, projects, title, filter, onFilter, onToggle, 
       {tasks.length ? (
         <div className="table-scroll">
           <table className="task-table">
-            <thead><tr><th scope="col">待办事项</th><th scope="col">负责人</th><th scope="col">截止时间</th><th scope="col"><span className="sr-only">操作</span></th></tr></thead>
+            <thead><tr><th scope="col">待办事项</th><th scope="col">负责人</th>
+              <th scope="col" aria-sort={sortByDue ? 'ascending' : 'none'}><button className="date-sort" type="button" aria-pressed={sortByDue} aria-label="按截止日期排序" title={sortByDue ? '恢复默认顺序' : '按截止日期排序'} onClick={onSort}><CalendarDays size={13} /> 截止日期</button></th>
+              <th scope="col"><span className="sr-only">操作</span></th></tr></thead>
             <tbody>
               {tasks.map((task) => {
                 const project = projects.find(({ id }) => id === task.projectId);
+                const dueDate = taskDeadline(task);
+                const overdue = !task.done && dueDate && dueDate < today;
                 return (
                   <tr key={task.id} className={task.done ? 'completed-row' : undefined}>
                     <td>
@@ -86,7 +93,10 @@ export function TaskTable({ tasks, projects, title, filter, onFilter, onToggle, 
                       </div>
                     </td>
                     <td>{task.owner ? <span className="assignee"><span className={`initial ${project?.color || 'violet'}`}>{task.owner.slice(0, 1)}</span><span className="cell-ellipsis">{task.owner}</span></span> : <span className="missing">待确认</span>}</td>
-                    <td>{task.due ? <span className="due"><CalendarDays size={14} /><span className="cell-ellipsis">{task.due}</span></span> : <span className="missing">待确认</span>}</td>
+                    <td>{dueDate ? <span className="deadline-value" title={task.due || undefined}>
+                      <time dateTime={dueDate} title={dueDate} aria-label={dueDate}><span className="deadline-full">{dueDate}</span><span className="deadline-short">{dueDate.slice(5).replace('-', '/')}</span></time>
+                      {overdue && <small className="overdue-count">已逾期</small>}
+                    </span> : <span className="missing" title={task.due || undefined}>待确认</span>}</td>
                     <td><button className="icon-button row-button" title="编辑待办" aria-label={`编辑 ${task.title}`} onClick={() => onEdit(task)}><Pencil size={15} /></button></td>
                   </tr>
                 );
@@ -99,7 +109,8 @@ export function TaskTable({ tasks, projects, title, filter, onFilter, onToggle, 
   );
 }
 
-export function Capture({ text, projectId, projects, model, busy, error, onText, onProject, onExtract, sourceInput }) {
+export function Capture({ text, projectId, projects, model, busy, pendingCount, error, onText, onProject, onExtract, sourceInput, recordDate, onDate, onReview, onDiscard }) {
+  const frozen = busy || pendingCount > 0;
   return (
     <section className="card capture-card" aria-labelledby="capture-heading">
       <div className="card-header capture-header">
@@ -110,19 +121,27 @@ export function Capture({ text, projectId, projects, model, busy, error, onText,
       <form className="capture-form" onSubmit={onExtract}>
         <div className="field-heading">
           <label htmlFor="source-text">原始记录</label>
-          <button className="text-button sample-button" type="button" disabled={busy || Boolean(text.trim())} onClick={() => { onText(sampleText); sourceInput.current?.focus(); }}><FileText size={14} /> 填入示例</button>
+          <button className="text-button sample-button" type="button" disabled={frozen || Boolean(text.trim())} onClick={() => { onText(sampleText); sourceInput.current?.focus(); }}><FileText size={14} /> 填入示例</button>
         </div>
-        <textarea ref={sourceInput} id="source-text" placeholder={'在这里粘贴讨论记录…\n\n例如小李周五前发首页初稿。'} rows="6" maxLength={inputLimit} value={text} onChange={(event) => onText(event.target.value)} disabled={busy} />
+        <textarea ref={sourceInput} id="source-text" placeholder={'在这里粘贴讨论记录…\n\n例如小李周五前发首页初稿。'} rows="6" maxLength={inputLimit} value={text} onChange={(event) => onText(event.target.value)} readOnly={frozen} />
         <div className="length-counter">{text.length.toLocaleString('zh-CN')} / {inputLimit.toLocaleString('zh-CN')}</div>
-        <label className="field"><span>保存到项目</span>
-          <span className="select-frame"><Folder size={16} /><select value={projectId} onChange={(event) => onProject(event.target.value)} disabled={busy}>
-            {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select><ChevronDown size={14} /></span>
-        </label>
+        <div className="field-pair capture-fields">
+          <label className="field"><span>保存到项目</span>
+            <span className="select-frame"><Folder size={15} /><select value={projectId} onChange={(event) => onProject(event.target.value)} disabled={frozen}>
+              {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </select><ChevronDown size={14} /></span>
+          </label>
+          <label className="field" title="用于换算「周五前」等相对日期"><span>记录日期</span>
+            <input type="date" name="recordDate" value={recordDate} required max="9999-12-31" onInput={(event) => onDate(event.currentTarget.value)} disabled={frozen} />
+          </label>
+        </div>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="button primary extract-button" type="submit" disabled={busy || !text.trim()}>
+        {pendingCount ? <div className="pending-review">
+          <button className="button primary extract-button" type="button" onClick={onReview}><ListTodo size={17} /> 核对 {pendingCount} 条提取结果</button>
+          <button className="text-button" type="button" onClick={onDiscard}>放弃这次结果</button>
+        </div> : <button className="button primary extract-button" type="submit" disabled={busy || !text.trim() || !recordDate}>
           {busy ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} {busy ? '正在提取…' : '提取待办'}
-        </button>
+        </button>}
         <p className="capture-hint">{model ? '提取时会将原始记录发送给 DeepSeek。' : '提取后可以逐项核对原话，再保存待办。'}</p>
       </form>
     </section>
@@ -154,7 +173,7 @@ export function Dialog({ title, description, children, onClose, wide = false, ic
 }
 
 export function TaskDialog({ initial, projects, onClose, onSave, onDelete }) {
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => ({ ...initial, dueDate: taskDeadline(initial) }));
   const [deleting, setDeleting] = useState(false);
   const update = (name) => (event) => setDraft({ ...draft, [name]: event.target.value });
   return (
@@ -167,7 +186,9 @@ export function TaskDialog({ initial, projects, onClose, onSave, onDelete }) {
           </select><ChevronDown size={14} /></span></label>
           <div className="field-pair">
             <label className="field"><span>负责人</span><input maxLength={32} value={draft.owner} onChange={update('owner')} placeholder="待确认" /></label>
-            <label className="field"><span>截止时间</span><input maxLength={48} value={draft.due} onChange={update('due')} placeholder="例如下周三前" /></label>
+            <label className="field"><span>截止日期</span><input type="date" max="9999-12-31" value={draft.dueDate} onInput={update('dueDate')} />
+              {draft.due && <small className="date-note">原记录「{draft.due}」</small>}
+            </label>
           </div>
           {draft.source && <div className="quote"><span><FileText size={14} /> 原话</span><blockquote>{draft.source}</blockquote></div>}
           {deleting && <p className="form-error" role="status">确认删除这条待办？</p>}
@@ -182,30 +203,34 @@ export function TaskDialog({ initial, projects, onClose, onSave, onDelete }) {
   );
 }
 
-export function ReviewDialog({ result, project, onClose, onSave }) {
-  const [drafts, setDrafts] = useState(() => result.tasks.map((task) => ({ ...task, selected: true })));
+export function ReviewDialog({ result, project, existingTasks, onChange, onClose, onSave }) {
+  const drafts = result.tasks.map((task) => {
+    const duplicate = findDuplicateTask(task, existingTasks, project.id);
+    return { ...task, duplicate, selected: task.selected ?? !(duplicate || task.weakEvidence) };
+  });
   const selected = drafts.filter((task) => task.selected);
-  function update(index, property, value) {
-    setDrafts((current) => current.map((task, row) => row === index ? { ...task, [property]: value } : task));
-  }
   return (
-    <Dialog title="核对提取结果" description={`${result.tasks.length} 条候选待办 · 保存到 ${project.name}`} icon={Sparkles} onClose={onClose} wide>
+    <Dialog title="核对提取结果" description={`${result.tasks.length} 条候选待办 · ${project.name} · 记录日期 ${result.recordDate}`} icon={Sparkles} onClose={onClose} wide>
       <form className="scroll-form" onSubmit={(event) => { event.preventDefault(); onSave(selected); }}>
         <div className="dialog-body review-body">
           {drafts.map((task, index) => (
             <section className={`review-item ${task.selected ? '' : 'unselected'}`} key={index} aria-label={`候选待办 ${index + 1}`}>
-              <div className="review-title"><input className="check-input" type="checkbox" checked={task.selected} onChange={(event) => update(index, 'selected', event.target.checked)} aria-label={`选择待办 ${index + 1}`} />
-                <input autoFocus={index === 0} required={task.selected} maxLength={120} aria-label={`待办事项 ${index + 1}`} value={task.title} onChange={(event) => update(index, 'title', event.target.value)} />
+              <div className="review-title"><input className="check-input" type="checkbox" checked={task.selected} onChange={(event) => onChange(index, 'selected', event.target.checked)} aria-label={`选择待办 ${index + 1}`} />
+                <input autoFocus={index === 0} required={task.selected} maxLength={120} aria-label={`待办事项 ${index + 1}`} value={task.title} onChange={(event) => onChange(index, 'title', event.target.value)} />
               </div>
+              {task.duplicate && <p className="review-warning"><strong>疑似重复</strong><span>项目中已有「{task.duplicate.title}」</span></p>}
+              {task.weakEvidence && <p className="review-warning"><strong>原话依据不足</strong><span>核对任务标题后再勾选保存</span></p>}
               <div className="field-pair review-fields">
-                <label className="field"><span><UserRound size={14} /> 负责人</span><input maxLength={32} placeholder="待确认" value={task.owner} onChange={(event) => update(index, 'owner', event.target.value)} /></label>
-                <label className="field"><span><CalendarDays size={14} /> 截止时间</span><input maxLength={48} placeholder="待确认" value={task.due} onChange={(event) => update(index, 'due', event.target.value)} /></label>
+                <label className="field"><span><UserRound size={14} /> 负责人</span><input maxLength={32} placeholder="待确认" value={task.owner} onChange={(event) => onChange(index, 'owner', event.target.value)} /></label>
+                <label className="field"><span><CalendarDays size={14} /> 截止日期</span><input type="date" max="9999-12-31" value={task.dueDate} onInput={(event) => onChange(index, 'dueDate', event.currentTarget.value)} />
+                  {task.due && <small className="date-note">原记录「{task.due}」</small>}
+                </label>
               </div>
               <div className="quote"><span><FileText size={14} /> 原话</span><blockquote>{task.source}</blockquote></div>
             </section>
           ))}
         </div>
-        <div className="dialog-footer"><span className="footer-start footer-note">已选择 {selected.length} 条</span><button className="button secondary" type="button" onClick={onClose}>返回编辑</button><button className="button primary" type="submit" disabled={!selected.length || selected.some((task) => !task.title.trim())}><Check size={17} />保存 {selected.length} 条待办</button></div>
+        <div className="dialog-footer"><span className="footer-start footer-note">已选择 {selected.length} 条</span><button className="button secondary" type="button" onClick={onClose}>稍后核对</button><button className="button primary" type="submit" disabled={!selected.length || selected.some((task) => !task.title.trim())}><Check size={17} />保存 {selected.length} 条待办</button></div>
       </form>
     </Dialog>
   );
@@ -245,9 +270,10 @@ export function ImportDialog({ entry, project, onClose }) {
   return (
     <Dialog title="提取记录" description={`${project?.name || '项目'} · ${formatImportedAt(entry.at)}`} icon={FileText} onClose={onClose} wide>
       <div className="dialog-body form-stack">
+        {entry.recordDate && <p className="date-note">记录日期 <time dateTime={entry.recordDate}>{entry.recordDate}</time></p>}
         <div className="quote full-quote"><span><FileText size={14} /> 完整原文</span><blockquote>{entry.text}</blockquote></div>
         <h3 className="history-item-title">保存的待办</h3>
-        <ul className="history-task-list">{entry.tasks.map((task) => <li key={task.id}><strong>{task.title}</strong><span>{task.owner || '负责人待确认'} <span className="mid-dot">·</span> {task.due || '截止时间待确认'}</span></li>)}</ul>
+        <ul className="history-task-list">{entry.tasks.map((task) => <li key={task.id}><strong>{task.title}</strong><span>{task.owner || '负责人待确认'} <span className="mid-dot">·</span> {taskDeadline(task) || '截止日期待确认'} {task.due && <small>（{task.due}）</small>}</span></li>)}</ul>
       </div>
       <div className="dialog-footer"><button className="button secondary" onClick={onClose}>关闭</button></div>
     </Dialog>
@@ -257,7 +283,7 @@ export function ImportDialog({ entry, project, onClose }) {
 export function SearchDialog({ tasks, projects, onClose, onSelect }) {
   const [query, setQuery] = useState('');
   const lower = query.trim().toLowerCase();
-  const results = tasks.filter((task) => [task.title, task.owner, task.due, projects.find(({ id }) => id === task.projectId)?.name].some((value) => value?.toLowerCase().includes(lower))).slice(0, 12);
+  const results = tasks.filter((task) => [task.title, task.owner, task.due, taskDeadline(task), projects.find(({ id }) => id === task.projectId)?.name].some((value) => value?.toLowerCase().includes(lower))).slice(0, 12);
   return (
     <Dialog title="搜索待办" icon={Search} onClose={onClose}>
       <form className="dialog-body search-dialog" onSubmit={(event) => { event.preventDefault(); if (results[0]) onSelect(results[0]); }}>
