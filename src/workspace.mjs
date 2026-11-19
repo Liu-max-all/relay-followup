@@ -30,16 +30,20 @@ export function initialWorkspace() {
   };
 }
 
-export function loadWorkspace() {
+export function readStoredWorkspace() {
   try {
     const stored = JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(stored?.projects) && stored.projects.length && Array.isArray(stored.tasks) && Array.isArray(stored.imports)) {
       return stored;
     }
   } catch {
-    return initialWorkspace();
+    return null;
   }
-  return initialWorkspace();
+  return null;
+}
+
+export function loadWorkspace() {
+  return readStoredWorkspace() ?? initialWorkspace();
 }
 
 export const needsReview = (task) => !task.done && (!task.owner || !taskDeadline(task));

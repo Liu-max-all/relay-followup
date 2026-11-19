@@ -249,6 +249,60 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; line-height: 19p
 .toast-error > svg { color: #a23949; }
 .toast .icon-button { margin-left: 8px; width: 24px; height: 24px; flex-basis: 24px; }
 
+.team-loading { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; color: var(--accent-strong); padding: 24px; }
+.team-loading p { color: var(--muted); }
+.team-auth { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 410px); gap: 14px; place-content: center; padding: 24px; }
+.auth-intro { position: relative; isolation: isolate; overflow: hidden; align-self: stretch; border: 1px solid #28503d; border-radius: 21px; background: linear-gradient(128deg, #19392c, #2c5843); color: #f8fbf3; padding: clamp(24px, 4vw, 44px); }
+.auth-intro::before { content: ''; position: absolute; z-index: -1; inset: 0; background: url('/images/relay-task-cards.webp') right -25px top -10px / 270px auto no-repeat; opacity: .22; }
+.auth-brand { margin: 0 0 28px; }
+.auth-brand strong { color: #f8fbf3; }
+.auth-brand small { color: #d3e8d1; }
+.auth-intro h1 { font-size: clamp(29px, 4vw, 38px); letter-spacing: -.045em; line-height: 1.18; }
+.auth-intro > p { color: #deebdb; margin-top: 9px; font-size: .9375rem; line-height: 1.55; }
+.auth-roles { display: grid; gap: 12px; margin: 25px 0 0; }
+.auth-roles > div { padding: 11px 12px; border: 1px solid #b9cfaa40; border-radius: 9px; background: #f8fbf30b; }
+.auth-roles dt { color: #e8f3c9; font-size: .875rem; font-weight: 720; }
+.auth-roles dd { margin: 4px 0 0; color: #e4f0e4; font-size: .8125rem; line-height: 1.45; }
+.auth-card { display: flex; flex-direction: column; justify-content: center; padding: clamp(20px, 3.3vw, 35px); border-radius: 21px; }
+.auth-card-title { display: flex; align-items: center; gap: 11px; }
+.auth-card-title h2 { font-size: 1.4rem; }
+.auth-card > p { color: var(--muted); margin: 10px 0 20px; font-size: .875rem; line-height: 1.55; }
+.auth-card .field, .member-panel .button, .team-select { font-size: .875rem; }
+.auth-card .field > input { min-height: 40px; font-size: .9375rem; }
+.auth-submit { min-height: 42px; width: 100%; font-size: .9375rem; margin-top: 2px; }
+.legacy-option { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: .8125rem; line-height: 1.45; cursor: pointer; }
+.legacy-option .check-input { margin-top: 1px; }
+.account-button { display: inline-flex; align-items: center; min-height: 36px; gap: 7px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent-strong); background: #f7f9f4; text-align: left; }
+.account-button:hover { background: var(--accent-tint); }
+.account-button > span { max-width: 84px; display: grid; gap: 2px; text-overflow: ellipsis; }
+.account-button strong, .account-button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.18; }
+.account-button strong { font-size: .75rem; }
+.account-button small { color: var(--muted); font-size: .6875rem; }
+.work-grid.employee-grid { grid-template-columns: minmax(0, 1fr); }
+.member-panel { overflow: hidden; }
+.team-table-scroll { overflow: auto; }
+.team-table { width: 100%; min-width: 355px; border-collapse: collapse; text-align: left; font-size: .875rem; }
+.team-table th, .team-table td { padding: 12px 13px; border-top: 1px solid #e8eee5; overflow-wrap: anywhere; }
+.team-table th { background: #f2f6ef; color: var(--muted); font-weight: 670; white-space: nowrap; }
+.team-table td small { color: var(--subtle); font-size: .75rem; white-space: nowrap; }
+.member-status { display: inline-block; min-width: 3em; padding: 3px 6px; border-radius: 6px; font-size: .75rem; text-align: center; white-space: nowrap; }
+.member-status.enabled { background: #e5f3e2; color: var(--accent-strong); }
+.member-status.inactive { background: #f2e9df; color: #825825; }
+.team-select { width: 100%; min-height: 38px; padding: 7px 9px; color: var(--text); border: 1px solid var(--line); border-radius: 8px; background: #f8faf6; }
+.task-details { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 10px; margin: 0; }
+.task-details dt { color: var(--muted); font-size: .8125rem; }
+.task-details dd { margin: 7px 0 0; font-weight: 680; }
+.review-assignee { margin-bottom: 10px; }
+.connection-note { padding: 8px 12px; margin-bottom: 8px; color: #875221; background: #fcf1dd; border-radius: 7px; font-size: .8125rem; }
+
+@media (max-width: 730px) {
+  .team-auth { grid-template-columns: minmax(0, 470px); padding: 15px; }
+  .auth-brand { margin-bottom: 12px; }
+  .auth-intro::before { background-size: 200px auto; }
+  .auth-roles { grid-template-columns: repeat(3,minmax(0, 1fr)); gap: 5px; margin-top: 12px; }
+  .auth-roles > div { padding: 7px 5px; }
+  .auth-roles dd { font-size: .75rem; }
+}
 @media (max-width: 1180px) {
   .app-shell { grid-template-columns: 191px minmax(0, 1fr); }
   .sidebar { padding-inline: 12px; }
@@ -299,6 +353,8 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; line-height: 19p
   .topbar-actions { gap: 6px; }
   .search-button { width: 35px; justify-content: center; }
   .top-add { padding-inline: 8px; min-height: 35px; font-size: 12px; }
+  .account-button { padding: 0 8px; }
+  .account-button > span { display: none; }
   .hero { min-height: 156px; padding: 16px; border-radius: 15px; }
   .hero-history { min-height: 112px; }
   .hero-visual { width: 61%; right: -16%; opacity: .38; }

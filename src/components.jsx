@@ -6,6 +6,7 @@ import {
 import { taskDeadline } from './deadlines.mjs';
 import { findDuplicateTask } from './duplicates.mjs';
 import { inputLimit } from './extraction.mjs';
+import { matchAssignee } from './roles.mjs';
 import { formatImportedAt, sampleText } from './workspace.mjs';
 
 export const filters = [
@@ -57,7 +58,7 @@ export function Metrics({ counts, filter, onFilter }) {
   );
 }
 
-export function TaskTable({ tasks, projects, title, today, overdueCount, filter, sortByDue, onFilter, onSort, onToggle, onEdit }) {
+export function TaskTable({ tasks, projects, title, today, overdueCount, editable, showAssignment, filter, sortByDue, onFilter, onSort, onToggle, onEdit }) {
   return (
     <section className="card task-card" aria-labelledby="task-heading">
       <div className="card-header task-header">
@@ -81,6 +82,7 @@ export function TaskTable({ tasks, projects, title, today, overdueCount, filter,
                 const project = projects.find(({ id }) => id === task.projectId);
                 const dueDate = taskDeadline(task);
                 const overdue = !task.done && dueDate && dueDate < today;
+                const unassigned = showAssignment && !task.assigneeId;
                 return (
                   <tr key={task.id} className={task.done ? 'completed-row' : undefined}>
                     <td>
@@ -92,19 +94,21 @@ export function TaskTable({ tasks, projects, title, today, overdueCount, filter,
                         </div>
                       </div>
                     </td>
-                    <td>{task.owner ? <span className="assignee"><span className={`initial ${project?.color || 'violet'}`}>{task.owner.slice(0, 1)}</span><span className="cell-ellipsis">{task.owner}</span></span> : <span className="missing">待确认</span>}</td>
+                    <td>{unassigned ? <span className="missing" title={task.owner || undefined}>待分配</span> : task.owner ? <span className="assignee"><span className={`initial ${project?.color || 'violet'}`}>{task.owner.slice(0, 1)}</span><span className="cell-ellipsis">{task.owner}</span></span> : <span className="missing">待确认</span>}</td>
                     <td>{dueDate ? <span className="deadline-value" title={task.due || undefined}>
                       <time dateTime={dueDate} title={dueDate} aria-label={dueDate}><span className="deadline-full">{dueDate}</span><span className="deadline-short">{dueDate.slice(5).replace('-', '/')}</span></time>
                       {overdue && <small className="overdue-count">已逾期</small>}
                     </span> : <span className="missing" title={task.due || undefined}>待确认</span>}</td>
-                    <td><button className="icon-button row-button" title="编辑待办" aria-label={`编辑 ${task.title}`} onClick={() => onEdit(task)}><Pencil size={15} /></button></td>
+                    <td>{editable && <button className="icon-button row-button" title="编辑待办" aria-label={`编辑 ${task.title}`} onClick={() => onEdit(task)}><Pencil size={15} /></button>}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-      ) : <EmptyState icon={ListTodo} title="这里还没有待办" message={filter === 'all' ? '新建一项待办，或从会议记录中提取。' : '当前筛选条件下没有匹配的待办。'} />}
+      ) : <EmptyState icon={ListTodo} title="这里还没有待办" message={filter === 'all'
+        ? editable ? '新建一项待办，或从会议记录中提取。' : '项目负责人分配的待办会出现在这里。'
+        : '当前筛选条件下没有匹配的待办。'} />}
     </section>
   );
 }
@@ -172,10 +176,28 @@ export function Dialog({ title, description, children, onClose, wide = false, ic
   );
 }
 
-export function TaskDialog({ initial, projects, onClose, onSave, onDelete }) {
+function AssigneeField({ people, value, onChange }) {
+  const selected = value ?? '';
+  return <label className="field"><span>分配给员工</span><span className="select-frame"><UserRound size={16} />
+    <select value={selected} onChange={(event) => onChange(event.target.value)}>
+      <option value="">暂未分配</option>
+      {selected && !people.some((person) => person.id === selected) && <option value={selected}>原分配账号已停用</option>}
+      {people.map((person) => <option value={person.id} key={person.id}>{person.name}（{person.username}）</option>)}
+    </select><ChevronDown size={14} />
+  </span></label>;
+}
+
+export function TaskDialog({ initial, projects, people, readOnly, error, onClose, onSave, onDelete }) {
   const [draft, setDraft] = useState(() => ({ ...initial, dueDate: taskDeadline(initial) }));
   const [deleting, setDeleting] = useState(false);
   const update = (name) => (event) => setDraft({ ...draft, [name]: event.target.value });
+  if (readOnly) return <Dialog title={initial.title} description={projects.find((project) => project.id === initial.projectId)?.name} icon={ListTodo} onClose={onClose}>
+    <dl className="dialog-body task-details">
+      <div><dt>完成状态</dt><dd>{initial.done ? '已完成' : '进行中'}</dd></div>
+      <div><dt>截止日期</dt><dd>{taskDeadline(initial) || '待确认'}</dd></div>
+    </dl>
+    <div className="dialog-footer"><button type="button" className="button secondary" onClick={onClose}>关闭</button></div>
+  </Dialog>;
   return (
     <Dialog title={initial.id ? '编辑待办' : '新建待办'} icon={initial.id ? Pencil : Plus} onClose={onClose}>
       <form onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
@@ -185,16 +207,23 @@ export function TaskDialog({ initial, projects, onClose, onSave, onDelete }) {
             {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select><ChevronDown size={14} /></span></label>
           <div className="field-pair">
-            <label className="field"><span>负责人</span><input maxLength={32} value={draft.owner} onChange={update('owner')} placeholder="待确认" /></label>
+            <label className="field"><span>{people ? '记录中的负责人' : '负责人'}</span><input maxLength={32} value={draft.owner} onChange={(event) => {
+              const owner = event.target.value;
+              setDraft({ ...draft, owner, assigneeId: people ? matchAssignee(people, owner) : draft.assigneeId });
+            }} placeholder="待确认" /></label>
             <label className="field"><span>截止日期</span><input type="date" max="9999-12-31" value={draft.dueDate} onInput={update('dueDate')} />
               {draft.due && <small className="date-note">原记录「{draft.due}」</small>}
             </label>
           </div>
+          {people && <AssigneeField people={people} value={draft.assigneeId} onChange={(assigneeId) => setDraft({
+            ...draft, assigneeId, owner: people.find((person) => person.id === assigneeId)?.name ?? draft.owner,
+          })} />}
           {draft.source && <div className="quote"><span><FileText size={14} /> 原话</span><blockquote>{draft.source}</blockquote></div>}
           {deleting && <p className="form-error" role="status">确认删除这条待办？</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
         </div>
         <div className="dialog-footer">
-          {initial.id && <button className="button danger-text footer-start" type="button" onClick={() => deleting ? onDelete(initial.id) : setDeleting(true)}><Trash2 size={16} />{deleting ? '确认删除' : '删除'}</button>}
+          {initial.id && <button className="button danger-text footer-start" type="button" onClick={() => deleting ? onDelete(initial.id, initial.version) : setDeleting(true)}><Trash2 size={16} />{deleting ? '确认删除' : '删除'}</button>}
           <button className="button secondary" type="button" onClick={deleting ? () => setDeleting(false) : onClose}>取消</button>
           {!deleting && <button className="button primary" type="submit" disabled={!draft.title.trim()}>保存待办</button>}
         </div>
@@ -203,7 +232,7 @@ export function TaskDialog({ initial, projects, onClose, onSave, onDelete }) {
   );
 }
 
-export function ReviewDialog({ result, project, existingTasks, onChange, onClose, onSave }) {
+export function ReviewDialog({ result, project, existingTasks, people, error, onChange, onClose, onSave }) {
   const drafts = result.tasks.map((task) => {
     const duplicate = findDuplicateTask(task, existingTasks, project.id);
     return { ...task, duplicate, selected: task.selected ?? !(duplicate || task.weakEvidence) };
@@ -221,14 +250,16 @@ export function ReviewDialog({ result, project, existingTasks, onChange, onClose
               {task.duplicate && <p className="review-warning"><strong>疑似重复</strong><span>项目中已有「{task.duplicate.title}」</span></p>}
               {task.weakEvidence && <p className="review-warning"><strong>原话依据不足</strong><span>核对任务标题后再勾选保存</span></p>}
               <div className="field-pair review-fields">
-                <label className="field"><span><UserRound size={14} /> 负责人</span><input maxLength={32} placeholder="待确认" value={task.owner} onChange={(event) => onChange(index, 'owner', event.target.value)} /></label>
+                <label className="field"><span><UserRound size={14} /> {people ? '记录中的负责人' : '负责人'}</span><input maxLength={32} placeholder="待确认" value={task.owner} onChange={(event) => onChange(index, 'owner', event.target.value)} /></label>
                 <label className="field"><span><CalendarDays size={14} /> 截止日期</span><input type="date" max="9999-12-31" value={task.dueDate} onInput={(event) => onChange(index, 'dueDate', event.currentTarget.value)} />
                   {task.due && <small className="date-note">原记录「{task.due}」</small>}
                 </label>
               </div>
+              {people && <div className="review-assignee"><AssigneeField people={people} value={task.assigneeId} onChange={(value) => onChange(index, 'assigneeId', value)} /></div>}
               <div className="quote"><span><FileText size={14} /> 原话</span><blockquote>{task.source}</blockquote></div>
             </section>
           ))}
+          {error && <p className="form-error" role="alert">{error}</p>}
         </div>
         <div className="dialog-footer"><span className="footer-start footer-note">已选择 {selected.length} 条</span><button className="button secondary" type="button" onClick={onClose}>稍后核对</button><button className="button primary" type="submit" disabled={!selected.length || selected.some((task) => !task.title.trim())}><Check size={17} />保存 {selected.length} 条待办</button></div>
       </form>
@@ -236,7 +267,7 @@ export function ReviewDialog({ result, project, existingTasks, onChange, onClose
   );
 }
 
-export function ProjectDialog({ projects, onSave, onClose }) {
+export function ProjectDialog({ projects, error, onSave, onClose }) {
   const [name, setName] = useState('');
   const duplicate = projects.some((project) => project.name.toLowerCase() === name.trim().toLowerCase());
   return (
@@ -245,6 +276,7 @@ export function ProjectDialog({ projects, onSave, onClose }) {
         <div className="dialog-body form-stack">
           <label className="field"><span>项目名称</span><input autoFocus required maxLength={30} value={name} onChange={(event) => setName(event.target.value)} placeholder="例如产品上线" /></label>
           {duplicate && <p className="form-error" role="alert">已有同名项目。</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
         </div>
         <div className="dialog-footer"><button className="button secondary" type="button" onClick={onClose}>取消</button><button className="button primary" type="submit" disabled={!name.trim() || duplicate}>创建项目</button></div>
       </form>
