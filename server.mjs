@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractDemoTasks, inputLimit, requestDeepSeek } from './src/extraction.mjs';
+import { extractDemoTasks, inputLimit, ModelExtractionError, requestDeepSeek } from './src/extraction.mjs';
 import { TeamError, TeamStore, sessionMaxAge } from './team-store.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -129,8 +129,10 @@ const server = createServer(async (req, res) => {
         const tasks = apiKey ? await requestDeepSeek(text, { apiKey, model }) : extractDemoTasks(text);
         return json(res, 200, { tasks, mode: apiKey ? 'model' : 'demo' });
       } catch (error) {
-        const message = error.name === 'TimeoutError' ? '模型响应超时，请重试。' : '模型提取失败。请检查接口配置，或稍后重试。';
-        return json(res, 502, { error: message });
+        if (error instanceof ModelExtractionError) {
+          return json(res, 502, { error: error.message, reason: error.code, fallback: true });
+        }
+        throw error;
       }
     }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extractDemoTasks, requestDeepSeek, validateModelTasks } from '../src/extraction.mjs';
+import { extractDemoTasks, ModelExtractionError, requestDeepSeek, validateModelTasks } from '../src/extraction.mjs';
 import { sampleText } from '../src/workspace.mjs';
 
 test('the demo extracts actions and preserves quotes and missing fields', () => {
@@ -62,4 +62,40 @@ test('the DeepSeek adapter requests JSON and verifies the returned quote', async
     },
   });
   assert.deepEqual(tasks, [task]);
+});
+
+test('the DeepSeek adapter reports provider errors without returning their bodies', async () => {
+  for (const [status, code] of [
+    [401, 'authentication'], [402, 'balance'], [422, 'configuration'],
+    [429, 'rate_limit'], [503, 'service'], [504, 'timeout'],
+  ]) {
+    await assert.rejects(requestDeepSeek(sampleText, {
+      apiKey: 'unit-test-key',
+      fetcher: async () => Response.json({ message: 'upstream diagnostic' }, { status }),
+    }), (error) => error instanceof ModelExtractionError && error.code === code && !error.message.includes('upstream diagnostic'));
+  }
+});
+
+test('the DeepSeek adapter distinguishes transport failures from timeouts', async () => {
+  for (const [failure, code] of [
+    [new TypeError('fetch failed'), 'network'], [new DOMException('timed out', 'TimeoutError'), 'timeout'],
+  ]) {
+    await assert.rejects(requestDeepSeek(sampleText, {
+      apiKey: 'unit-test-key',
+      fetcher: async () => { throw failure; },
+    }), { name: 'ModelExtractionError', code });
+  }
+});
+
+test('the DeepSeek adapter distinguishes truncated, invalid and unverifiable output', async () => {
+  for (const [choice, code] of [
+    [{ finish_reason: 'length', message: { content: '{' } }, 'incomplete'],
+    [{ message: { content: '{' } }, 'invalid_result'],
+    [{ message: { content: JSON.stringify({ tasks: [{ title: '发报告', source: '李明发报告。' }] }) } }, 'missing_evidence'],
+  ]) {
+    await assert.rejects(requestDeepSeek(sampleText, {
+      apiKey: 'unit-test-key',
+      fetcher: async () => Response.json({ choices: [choice] }),
+    }), { name: 'ModelExtractionError', code });
+  }
 });

@@ -115,14 +115,18 @@ export function TaskTable({ tasks, projects, title, today, overdueCount, editabl
 
 export function Capture({ text, projectId, projects, model, busy, pendingCount, error, onText, onProject, onExtract, sourceInput, recordDate, onDate, onReview, onDiscard }) {
   const frozen = busy || pendingCount > 0;
+  const canExtract = !frozen && Boolean(text.trim() && recordDate);
   return (
     <section className="card capture-card" aria-labelledby="capture-heading">
       <div className="card-header capture-header">
         <div className="capture-title"><span className="capture-icon"><Sparkles size={19} /></span><h2 id="capture-heading">提取待办</h2></div>
-        <span className={`mode ${model ? 'live' : ''}`} title={model ? '使用 DeepSeek 提取，选中的记录会发送到模型接口。' : '体验版使用本地规则提取待办。'}><i />{model ? 'DeepSeek' : '示例模式'}</span>
+        <span className={`mode ${model ? 'live' : ''}`} title={model ? '已配置 DeepSeek 模型。' : '体验版使用本地规则提取待办。'}><i />{model ? 'DeepSeek' : '示例模式'}</span>
       </div>
       <p className="capture-intro">粘贴群聊或会议记录，提取任务、负责人和截止时间。</p>
-      <form className="capture-form" onSubmit={onExtract}>
+      <form className="capture-form" onSubmit={(event) => {
+        event.preventDefault();
+        onExtract(event.nativeEvent.submitter?.value === 'local');
+      }}>
         <div className="field-heading">
           <label htmlFor="source-text">原始记录</label>
           <button className="text-button sample-button" type="button" disabled={frozen || Boolean(text.trim())} onClick={() => { onText(sampleText); sourceInput.current?.focus(); }}><FileText size={14} /> 填入示例</button>
@@ -139,14 +143,15 @@ export function Capture({ text, projectId, projects, model, busy, pendingCount, 
             <input type="date" name="recordDate" value={recordDate} required max="9999-12-31" onInput={(event) => onDate(event.currentTarget.value)} disabled={frozen} />
           </label>
         </div>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{error.message}</p>}
         {pendingCount ? <div className="pending-review">
           <button className="button primary extract-button" type="button" onClick={onReview}><ListTodo size={17} /> 核对 {pendingCount} 条提取结果</button>
           <button className="text-button" type="button" onClick={onDiscard}>放弃这次结果</button>
-        </div> : <button className="button primary extract-button" type="submit" disabled={busy || !text.trim() || !recordDate}>
+        </div> : <button className="button primary extract-button" type="submit" disabled={!canExtract}>
           {busy ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} {busy ? '正在提取…' : '提取待办'}
         </button>}
-        <p className="capture-hint">{model ? '提取时会将原始记录发送给 DeepSeek。' : '提取后可以逐项核对原话，再保存待办。'}</p>
+        {error?.canUseRules && <button className="button secondary extract-fallback" type="submit" value="local" disabled={!canExtract}>用本地规则提取</button>}
+        <p className="capture-hint">{model ? 'DeepSeek 提取会将原始记录发送给 DeepSeek。' : '提取后可以逐项核对原话，再保存待办。'}</p>
       </form>
     </section>
   );
@@ -239,7 +244,7 @@ export function ReviewDialog({ result, project, existingTasks, people, error, on
   });
   const selected = drafts.filter((task) => task.selected);
   return (
-    <Dialog title="核对提取结果" description={`${result.tasks.length} 条候选待办 · ${project.name} · 记录日期 ${result.recordDate}`} icon={Sparkles} onClose={onClose} wide>
+    <Dialog title="核对提取结果" description={`${result.tasks.length} 条候选待办 · ${result.mode === 'model' ? 'DeepSeek' : '本地规则'} · ${project.name} · 记录日期 ${result.recordDate}`} icon={Sparkles} onClose={onClose} wide>
       <form className="scroll-form" onSubmit={(event) => { event.preventDefault(); onSave(selected); }}>
         <div className="dialog-body review-body">
           {drafts.map((task, index) => (
@@ -291,7 +296,7 @@ export function ImportHistory({ entries, projects, onOpen, onBack }) {
       {entries.length ? <ul className="import-list">{entries.map((entry) => {
         const project = projects.find(({ id }) => id === entry.projectId);
         return <li key={entry.id}><button className="import-row" onClick={() => onOpen(entry)}>
-          <span className="import-icon"><FileText size={19} /></span><span className="import-info"><strong>{entry.text.split('\n').find((line) => line.trim())}</strong><small>{project?.name} <span className="mid-dot">·</span> {entry.tasks.length} 项 <span className="mid-dot">·</span> {entry.mode === 'model' ? 'DeepSeek' : '示例提取'}</small></span><time dateTime={entry.at}>{formatImportedAt(entry.at)}</time><ArrowUpRight size={16} />
+          <span className="import-icon"><FileText size={19} /></span><span className="import-info"><strong>{entry.text.split('\n').find((line) => line.trim())}</strong><small>{project?.name} <span className="mid-dot">·</span> {entry.tasks.length} 项 <span className="mid-dot">·</span> {entry.mode === 'model' ? 'DeepSeek' : '本地规则'}</small></span><time dateTime={entry.at}>{formatImportedAt(entry.at)}</time><ArrowUpRight size={16} />
         </button></li>;
       })}</ul> : <><EmptyState icon={History} title="还没有提取记录" message="保存提取的待办后，可以在这里回看原文。" /><div className="empty-action"><button className="button secondary" onClick={onBack}>返回待办</button></div></>}
     </section>

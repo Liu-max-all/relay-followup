@@ -75,7 +75,7 @@ function App({ team }) {
   const [record, setRecord] = useState('');
   const [recordDate, setRecordDate] = useState(todayInShanghai);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [extractionError, setExtractionError] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [pendingReview, setPendingReview] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -200,26 +200,27 @@ function App({ team }) {
     close();
   }
 
-  async function extract(event) {
-    event.preventDefault();
+  async function extract(useRules) {
     const text = record.trim();
     if (!canManage || !targetProject || !text || busy || pendingReview || !recordDate) return;
     setBusy(true);
-    setError('');
+    setExtractionError(null);
     try {
       let result;
-      if (runtime.server) {
+      if (runtime.server && !useRules) {
         const response = await fetch('/api/extract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
         result = await response.json();
         if (!response.ok) {
-          if (team && [401, 403].includes(response.status)) team.refresh();
-          throw new Error(result.error || '提取失败，请稍后再试。');
+          const needsAccess = [401, 403].includes(response.status);
+          if (team && needsAccess) team.refresh();
+          setExtractionError({ message: result?.error || '提取失败，请稍后再试。', canUseRules: !needsAccess && result?.fallback === true });
+          return;
         }
       } else {
         result = { tasks: extractDemoTasks(text), mode: 'demo' };
       }
       if (!result.tasks.length) {
-        setError('没有识别到明确待办。可以补充具体行动，或手动新建待办。');
+        setExtractionError({ message: '没有识别到明确待办。可以补充具体行动，或手动新建待办。' });
         return;
       }
       setPendingReview({
@@ -230,8 +231,8 @@ function App({ team }) {
         })),
       });
       setDialog((current) => current ?? { kind: 'review' });
-    } catch (failure) {
-      setError(failure.message || '暂时无法提取，请稍后再试。');
+    } catch {
+      setExtractionError({ message: '暂时无法提取，请稍后再试。' });
     } finally {
       setBusy(false);
     }
@@ -293,8 +294,8 @@ function App({ team }) {
                 <TaskTable title={project?.name || (canManage ? '全部项目' : '分配给我的任务')} tasks={visibleTasks} projects={projects} today={today} overdueCount={counts.overdue}
                   editable={canManage} showAssignment={Boolean(team && canManage)} filter={filter} sortByDue={sortByDue} onFilter={setFilter} onSort={() => setSortByDue((current) => !current)} onToggle={toggleTask} onEdit={editTask} />
                 {canManage && <Capture text={record} projectId={pendingReview?.projectId ?? targetProject.id} projects={projects} model={runtime.model}
-                  busy={busy} pendingCount={pendingReview?.tasks.length ?? 0} error={error} sourceInput={sourceInput} recordDate={recordDate}
-                  onText={(value) => { setRecord(value); setError(''); }} onProject={setCaptureProject} onDate={setRecordDate} onExtract={extract}
+                  busy={busy} pendingCount={pendingReview?.tasks.length ?? 0} error={extractionError} sourceInput={sourceInput} recordDate={recordDate}
+                  onText={(value) => { setRecord(value); setExtractionError(null); }} onProject={setCaptureProject} onDate={setRecordDate} onExtract={extract}
                   onReview={() => setDialog({ kind: 'review' })} onDiscard={() => setPendingReview(null)} />}
               </div>
             </>

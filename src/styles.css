@@ -178,6 +178,7 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; line-height: 19p
 .select-frame select { min-height: 36px; padding: 6px 29px 6px 0; font-size: 12px; }
 .select-frame > svg:last-child { position: absolute; top: 11px; right: 10px; pointer-events: none; }
 .extract-button { width: 100%; margin-top: 12px; min-height: 41px; }
+.extract-fallback { margin-top: 7px; }
 .capture-fields input[type="date"] { min-height: 38px; padding-inline: 7px; }
 .pending-review { display: grid; justify-items: center; gap: 7px; }
 .capture-hint { margin-top: 8px; color: var(--subtle); font-size: 11px; line-height: 1.5; text-align: center; }
