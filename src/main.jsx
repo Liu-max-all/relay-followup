@@ -21,7 +21,7 @@ function Sidebar({ projects, tasks, section, activeProject, isOpen, onClose, onT
       {isOpen && <button className="mobile-backdrop" onClick={onClose} aria-label="关闭导航" />}
       <aside className={`sidebar ${isOpen ? 'sidebar-open' : ''}`}>
         <button className="brand" onClick={onTasks} aria-label="Relay 项目跟进，返回全部待办">
-          <span className="brand-mark"><Sparkles size={22} strokeWidth={2.15} /></span><span><strong>Relay</strong><small>项目跟进</small></span>
+          <span className="brand-mark"><Sparkles size={22} strokeWidth={2.15} /></span><span><strong>Relay</strong><small>项目跟进 · v{__APP_VERSION__}</small></span>
         </button>
         <div className="workspace-label"><span className="workspace-avatar">{user ? <UsersRound size={16} /> : '青'}</span><div><strong>{user ? '团队工作区' : '青岚工作室'}</strong><small>{user ? roleLabels[user.role] : '项目工作区'}</small></div></div>
         <nav className="main-nav" aria-label="工作区导航">
