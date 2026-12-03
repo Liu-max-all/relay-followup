@@ -286,7 +286,7 @@ function App({ team }) {
             <><Hero title="提取历史" description="回看导入的会议记录、群聊原文和已保存的待办。" history /><ImportHistory entries={imports} projects={projects} onOpen={(entry) => setDialog({ kind: 'import', entry })} onBack={() => openTasks()} /></>
           ) : (
             <>
-              <Hero title={project?.name || (canManage ? '项目待办' : '我的待办')}
+              <Hero title={project?.name || (canManage ? '项目待办123' : '我的待办')}
                 description={canManage ? '把群聊和会议记录里的行动项，变成可跟进的项目待办。' : '查看分配给你的任务、截止日期和完成状态。'}
                 captureLabel={pendingReview ? '继续核对' : '从记录提取'} onCapture={canManage ? () => pendingReview ? setDialog({ kind: 'review' }) : sourceInput.current?.focus() : undefined} />
               <Metrics counts={counts} filter={filter} onFilter={setFilter} />
