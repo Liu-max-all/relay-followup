@@ -1,5 +1,8 @@
 # Relay · AI 项目跟进助手
 
+[![CI](https://github.com/Liu-max-all/relay-followup/actions/workflows/ci.yml/badge.svg)](https://github.com/Liu-max-all/relay-followup/actions/workflows/ci.yml)
+[![Deploy](https://github.com/Liu-max-all/relay-followup/actions/workflows/deploy.yml/badge.svg)](https://github.com/Liu-max-all/relay-followup/actions/workflows/deploy.yml)
+
 在 React 工作台里粘贴群聊或会议记录，提取待办、负责人和截止时间。每条候选都带原话，可以编辑、取消选择，再保存到一个项目。空白的负责人或截止时间会标为「待确认」。
 
 ## 本地运行
@@ -40,3 +43,15 @@ npm start
 npm test
 npm run build
 ```
+
+## 自动部署
+
+推送到 `main` 就会触发 GitHub Actions，依次完成测试、构建和 Pages 发布：
+
+- 在线体验：<https://liu-max-all.github.io/relay-followup/>
+- `ci.yml`：每次 push 和 PR 跑测试 + 构建
+- `deploy.yml`：push 到 `main` 后构建并发布到 GitHub Pages
+
+Pages 上是浏览器静态体验版：项目、待办和历史都存在浏览器本地，不能多人共享，也没有 DeepSeek 抽取。团队登录、共享数据和模型密钥依赖本机的 Node.js 服务，需要 `npm start` 在本机运行才能用。
+
+构建时 `base` 由工作流按仓库名自动计算（`/relay-followup/`），本地开发默认仍是 `/`，两者互不影响。
