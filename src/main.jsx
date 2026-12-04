@@ -21,7 +21,7 @@ function Sidebar({ projects, tasks, section, activeProject, isOpen, onClose, onT
       {isOpen && <button className="mobile-backdrop" onClick={onClose} aria-label="关闭导航" />}
       <aside className={`sidebar ${isOpen ? 'sidebar-open' : ''}`}>
         <button className="brand" onClick={onTasks} aria-label="Relay 项目跟进，返回全部待办">
-          <span className="brand-mark"><Sparkles size={22} strokeWidth={2.15} /></span><span><strong>Relay</strong><small>项目跟进 · v{__APP_VERSION__}</small></span>
+          <span className="brand-mark"><Sparkles size={22} strokeWidth={2.15} /></span><span><strong>Relay</strong><small>项目跟进</small></span>
         </button>
         <div className="workspace-label"><span className="workspace-avatar">{user ? <UsersRound size={16} /> : '青'}</span><div><strong>{user ? '团队工作区' : '青岚工作室'}</strong><small>{user ? roleLabels[user.role] : '项目工作区'}</small></div></div>
         <nav className="main-nav" aria-label="工作区导航">
@@ -286,7 +286,7 @@ function App({ team }) {
             <><Hero title="提取历史" description="回看导入的会议记录、群聊原文和已保存的待办。" history /><ImportHistory entries={imports} projects={projects} onOpen={(entry) => setDialog({ kind: 'import', entry })} onBack={() => openTasks()} /></>
           ) : (
             <>
-              <Hero title={project?.name || (canManage ? '项目待办123' : '我的待办')}
+              <Hero title={project?.name || (canManage ? '项目待办' : '我的待办')}
                 description={canManage ? '把群聊和会议记录里的行动项，变成可跟进的项目待办。' : '查看分配给你的任务、截止日期和完成状态。'}
                 captureLabel={pendingReview ? '继续核对' : '从记录提取'} onCapture={canManage ? () => pendingReview ? setDialog({ kind: 'review' }) : sourceInput.current?.focus() : undefined} />
               <Metrics counts={counts} filter={filter} onFilter={setFilter} />
