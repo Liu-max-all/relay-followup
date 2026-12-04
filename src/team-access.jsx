@@ -103,9 +103,9 @@ function AuthScreen({ setup, onSubmit }) {
       <h1>团队工作区</h1>
       <p>把会议记录变成待办，分配给负责的员工。</p>
       <dl className="auth-roles">
-        <div><dt>管理员1111</dt><dd>管理账号和角色，维护团队项目和待办</dd></div>
-        <div><dt>项目负责人1111</dt><dd>提取、分配和跟进团队待办</dd></div>
-        <div><dt>员工123</dt><dd>查看分给自己的待办并更新完成状态</dd></div>
+        <div><dt>管理员</dt><dd>管理账号和角色，维护团队项目和待办</dd></div>
+        <div><dt>项目负责人</dt><dd>提取、分配和跟进团队待办</dd></div>
+        <div><dt>员工</dt><dd>查看分给自己的待办并更新完成状态</dd></div>
       </dl>
     </section>
     <section className="card auth-card">
