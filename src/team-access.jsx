@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, LockKeyhole, LogOut, Plus, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
+import { Building2, KeyRound, LockKeyhole, LogOut, Plus, ShieldCheck, Sparkles, UsersRound } from 'lucide-react';
 import { Dialog } from './components.jsx';
 import { roleLabels } from './roles.mjs';
 import { readStoredWorkspace } from './workspace.mjs';
@@ -124,22 +124,26 @@ function AuthScreen({ setup, onSubmit }) {
   </main>;
 }
 
-export function MemberPanel({ members, user, onAdd, onManage }) {
+export function MemberPanel({ members, user, onAdd, onManage, onDepartments }) {
   return <section className="card member-panel" aria-labelledby="members-title">
     <div className="card-header task-header">
       <div className="card-heading"><h2 id="members-title">员工账号</h2><p>{members.length} 个账号</p></div>
-      <button type="button" className="button primary" onClick={onAdd}><Plus size={17} /> 新建员工</button>
+      <div className="header-actions">
+        {onDepartments && <button type="button" className="button secondary" onClick={onDepartments}><Building2 size={16} /> 部门管理</button>}
+        <button type="button" className="button primary" onClick={onAdd}><Plus size={17} /> 新建员工</button>
+      </div>
     </div>
-    <div className="team-table-scroll"><table className="team-table"><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+    <div className="team-table-scroll"><table className="team-table"><thead><tr><th>姓名</th><th>账号</th><th>部门</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>{members.map((member) => <tr key={member.id}>
-        <td><strong>{member.name}</strong>{member.id === user.id && <small> 当前账号</small>}</td><td>{member.username}</td><td>{roleLabels[member.role]}</td>
+        <td><strong>{member.name}</strong>{member.id === user.id && <small> 当前账号</small>}</td><td>{member.username}</td>
+        <td>{member.departmentName || '未分配'}</td><td>{roleLabels[member.role]}</td>
         <td><span className={'member-status ' + (member.active ? 'enabled' : 'inactive')}>{member.active ? '启用' : '停用'}</span></td>
         <td>{member.id !== user.id && <button type="button" className="text-button" onClick={() => onManage(member)} aria-label={'管理 ' + member.name}>管理</button>}</td>
       </tr>)}</tbody></table></div>
   </section>;
 }
 
-export function MemberDialog({ member, onClose, onSubmit }) {
+export function MemberDialog({ member, departments = [], onClose, onSubmit }) {
   const [reset, setReset] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -150,9 +154,9 @@ export function MemberDialog({ member, onClose, onSubmit }) {
     const form = new FormData(event.currentTarget);
     const fields = Object.fromEntries(form);
     const data = !member
-      ? { type: 'create', username: fields.username, name: fields.name, role: fields.role, password: fields.password }
+      ? { type: 'create', username: fields.username, name: fields.name, role: fields.role, password: fields.password, departmentId: fields.departmentId }
       : reset ? { type: 'reset', id: member.id, password: fields.password }
-        : { type: 'update', id: member.id, role: fields.role, active: form.has('active') };
+        : { type: 'update', id: member.id, role: fields.role, active: form.has('active'), departmentId: fields.departmentId };
     setBusy(true);
     setError('');
     try {
@@ -175,6 +179,9 @@ export function MemberDialog({ member, onClose, onSubmit }) {
         {!reset && <label className="field"><span>角色</span><select className="team-select" name="role" defaultValue={member?.role ?? 'employee'}>
           {Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>}
+        {!reset && departments.length > 0 && <label className="field"><span>部门</span><select className="team-select" name="departmentId" defaultValue={member?.departmentId ?? departments[0]?.id}>
+          {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+        </select></label>}
         {member && !reset && <label className="legacy-option"><input className="check-input" name="active" type="checkbox" defaultChecked={Boolean(member.active)} />允许此员工登录</label>}
         {(!member || reset) && <label className="field"><span>{reset ? '新密码' : '初始密码'}</span><input name="password" type="password" required minLength={8} maxLength={128} autoComplete="new-password" placeholder="至少 8 个字符" /></label>}
         {error && <p className="form-error" role="alert">{error}</p>}
@@ -185,6 +192,58 @@ export function MemberDialog({ member, onClose, onSubmit }) {
         <button type="submit" className="button primary" disabled={busy}>{busy ? '正在提交…' : reset ? '确认重置' : '保存账号'}</button>
       </div>
     </form>
+  </Dialog>;
+}
+
+export function DepartmentDialog({ departments, onClose, onSubmit }) {
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function run(payload) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit('departments', payload);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Dialog title="部门管理" description="员工与项目按部门隔离，只有管理员能看到全部数据。" icon={Building2} onClose={onClose}>
+    <div className="dialog-body form-stack">
+      <form className="form-stack" onSubmit={(event) => {
+        event.preventDefault();
+        const value = name.trim();
+        if (!value) return;
+        run({ type: 'create', name: value }).then(() => setName(''));
+      }}>
+        <label className="field"><span>新增部门</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={30} placeholder="例如 研发部" /></label>
+        <button className="button secondary" type="submit" disabled={busy || !name.trim()}>添加部门</button>
+      </form>
+      <ul className="dept-list">
+        {departments.map((department) => <li key={department.id}>
+          {editing?.id === department.id ? <>
+            <input className="dept-input" value={editing.name} autoFocus maxLength={30}
+              onChange={(event) => setEditing({ id: department.id, name: event.target.value })}
+              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (editing.name.trim()) run({ type: 'rename', id: department.id, name: editing.name.trim() }); setEditing(null); } }} />
+            <button type="button" className="text-button" disabled={busy} onClick={() => { if (editing.name.trim()) run({ type: 'rename', id: department.id, name: editing.name.trim() }); setEditing(null); }}>保存</button>
+            <button type="button" className="text-button" onClick={() => setEditing(null)}>取消</button>
+          </> : <>
+            <span>{department.name}</span>
+            <button type="button" className="text-button" disabled={busy} onClick={() => setEditing({ id: department.id, name: department.name })}>重命名</button>
+            <button type="button" className="text-button" disabled={busy} onClick={() => run({ type: 'delete', id: department.id })}>删除</button>
+          </>}
+        </li>)}
+      </ul>
+      {departments.length === 0 && <p className="date-note">还没有部门。</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </div>
+    <div className="dialog-footer"><button type="button" className="button primary" onClick={onClose}>完成</button></div>
   </Dialog>;
 }
 

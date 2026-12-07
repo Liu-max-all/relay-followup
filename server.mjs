@@ -93,6 +93,14 @@ async function handleTeam(req, res, path) {
     return json(res, 200, withInsights(team.view(team.authenticate(newToken))));
   }
 
+  if (path === '/api/team/departments') {
+    const account = team.authenticate(token);
+    if (!account) throw new TeamError(401, '请先登录。');
+    const body = await parseBody(req);
+    team.changeDepartment(account.id, body);
+    return json(res, 200, withInsights(team.view(team.authenticate(token))));
+  }
+
   if (!['/api/team/actions', '/api/team/members', '/api/team/password'].includes(path)) return json(res, 404, { error: '找不到该接口。' });
   if (!team.authenticate(token)) throw new TeamError(401, '请先登录。');
   const body = await parseBody(req, path.endsWith('/actions') ? 1024 * 1024 : undefined);

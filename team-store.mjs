@@ -74,7 +74,12 @@ async function verifyPassword(value, stored) {
 const tokenHash = (value) => createHash('sha256').update(value).digest('hex');
 
 function cleanProject(raw) {
-  return { id: id(raw?.id), name: text(raw?.name, 30, '项目名称', true), color: projectColors.includes(raw?.color) ? raw.color : 'violet' };
+  return {
+    id: id(raw?.id),
+    name: text(raw?.name, 30, '项目名称', true),
+    color: projectColors.includes(raw?.color) ? raw.color : 'violet',
+    departmentId: typeof raw?.departmentId === 'string' ? raw.departmentId : '',
+  };
 }
 
 function cleanTask(raw, workspace, person) {
@@ -107,7 +112,7 @@ function cleanImport(raw, workspace, tasks) {
 }
 
 function migrate(raw) {
-  if (raw == null) return emptyWorkspace;
+  if (raw == null) return JSON.parse(JSON.stringify(emptyWorkspace));
   if (!Array.isArray(raw.projects) || !raw.projects.length || raw.projects.length > 200 ||
       !Array.isArray(raw.tasks) || raw.tasks.length > 4000 || !Array.isArray(raw.imports) || raw.imports.length > 1000) {
     throw new TeamError(400, '旧工作区格式或大小超出导入范围。');
@@ -133,11 +138,44 @@ export class TeamStore {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
     this.db.exec([
+      'CREATE TABLE IF NOT EXISTS departments (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE);',
       "CREATE TABLE IF NOT EXISTS employees (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('admin','manager','employee')), active INTEGER NOT NULL DEFAULT 1, password_hash TEXT NOT NULL);",
       'CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, employee_id TEXT NOT NULL REFERENCES employees(id), expires_at INTEGER NOT NULL);',
       'CREATE TABLE IF NOT EXISTS workspace (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, data TEXT NOT NULL);',
     ].join('\n'));
+    // 旧库兼容：补上部门字段，已有账号归入默认部门
+    const columns = this.db.prepare('PRAGMA table_info(employees)').all();
+    if (!columns.some((column) => column.name === 'department_id')) {
+      this.db.exec('ALTER TABLE employees ADD COLUMN department_id TEXT');
+    }
     this.db.prepare('INSERT OR IGNORE INTO workspace (id, revision, data) VALUES (1, 0, ?)').run(JSON.stringify(emptyWorkspace));
+    const fallback = this.ensureDefaultDepartment();
+    this.db.prepare('UPDATE employees SET department_id = ? WHERE department_id IS NULL').run(fallback.id);
+    this.migrateProjectDepartments(fallback.id);
+  }
+
+  ensureDefaultDepartment() {
+    const existing = this.db.prepare('SELECT id, name FROM departments ORDER BY rowid LIMIT 1').get();
+    if (existing) return existing;
+    const department = { id: randomUUID(), name: '默认部门' };
+    this.db.prepare('INSERT INTO departments (id, name) VALUES (?, ?)').run(department.id, department.name);
+    return department;
+  }
+
+  // 旧项目没有部门归属，一次性补到默认部门
+  migrateProjectDepartments(departmentId) {
+    const row = this.db.prepare('SELECT revision, data FROM workspace WHERE id = 1').get();
+    const workspace = JSON.parse(row.data);
+    let changed = false;
+    for (const project of workspace.projects) {
+      if (!project.departmentId) {
+        project.departmentId = departmentId;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.db.prepare('UPDATE workspace SET revision = revision + 1, data = ? WHERE id = 1').run(JSON.stringify(workspace));
+    }
   }
 
   close() {
@@ -161,7 +199,15 @@ export class TeamStore {
   }
 
   account(employeeId) {
-    return this.db.prepare('SELECT id, username, name, role, active FROM employees WHERE id = ?').get(employeeId);
+    return this.db.prepare('SELECT id, username, name, role, active, department_id AS departmentId FROM employees WHERE id = ?').get(employeeId);
+  }
+
+  departmentId(value, actorId) {
+    const fallback = this.account(actorId)?.departmentId || this.ensureDefaultDepartment().id;
+    const candidate = value === undefined || value === null || value === '' ? fallback : id(value);
+    if (!candidate) throw new TeamError(400, '请选择部门。');
+    if (!this.db.prepare('SELECT 1 FROM departments WHERE id = ?').get(candidate)) throw new TeamError(400, '部门不存在。');
+    return candidate;
   }
 
   requireAccount(employeeId, roles) {
@@ -174,7 +220,7 @@ export class TeamStore {
   authenticate(token) {
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(token)) return null;
     return this.db.prepare([
-      'SELECT e.id, e.username, e.name, e.role, e.active FROM sessions s JOIN employees e ON e.id = s.employee_id',
+      'SELECT e.id, e.username, e.name, e.role, e.active, e.department_id AS departmentId FROM sessions s JOIN employees e ON e.id = s.employee_id',
       'WHERE s.token_hash = ? AND s.expires_at > ? AND e.active = 1',
     ].join(' ')).get(tokenHash(token), Date.now()) ?? null;
   }
@@ -193,8 +239,13 @@ export class TeamStore {
 
   async setup(input) {
     if (this.configured()) throw new TeamError(409, '管理员已创建，请登录。');
-    const account = { id: randomUUID(), username: username(input.username), name: text(input.name, 32, '姓名', true), role: 'admin' };
+    const account = {
+      id: randomUUID(), username: username(input.username), name: text(input.name, 32, '姓名', true),
+      role: 'admin', departmentId: this.ensureDefaultDepartment().id,
+    };
     const workspace = migrate(input.legacy);
+    const departmentId = this.ensureDefaultDepartment().id;
+    for (const project of workspace.projects) if (!project.departmentId) project.departmentId = departmentId;
     const hash = await encodePassword(input.password);
     return this.transaction(() => {
       if (this.configured()) throw new TeamError(409, '管理员已创建，请登录。');
@@ -218,15 +269,18 @@ export class TeamStore {
 
   insertEmployee(account, hash) {
     if (this.db.prepare('SELECT 1 FROM employees WHERE username = ?').get(account.username)) throw new TeamError(409, '此账号已存在。');
-    this.db.prepare('INSERT INTO employees (id, username, name, role, password_hash) VALUES (?, ?, ?, ?, ?)').run(
-      account.id, account.username, account.name, account.role, hash,
+    this.db.prepare('INSERT INTO employees (id, username, name, role, password_hash, department_id) VALUES (?, ?, ?, ?, ?, ?)').run(
+      account.id, account.username, account.name, account.role, hash, account.departmentId ?? null,
     );
   }
 
   async changeMember(actorId, input) {
     this.requireAccount(actorId, ['admin']);
     if (input.type === 'create') {
-      const account = { id: randomUUID(), username: username(input.username), name: text(input.name, 32, '姓名', true), role: role(input.role) };
+      const account = {
+        id: randomUUID(), username: username(input.username), name: text(input.name, 32, '姓名', true),
+        role: role(input.role), departmentId: this.departmentId(input.departmentId, actorId),
+      };
       const hash = await encodePassword(input.password);
       return this.transaction(() => {
         this.requireAccount(actorId, ['admin']);
@@ -247,10 +301,14 @@ export class TeamStore {
     }
     if (input.type !== 'update' || typeof input.active !== 'boolean') throw new TeamError(400, '账号操作无效。');
     const newRole = role(input.role);
+    const departmentId = this.departmentId(
+      input.departmentId === undefined ? this.account(memberId)?.departmentId : input.departmentId,
+      actorId,
+    );
     return this.transaction(() => {
       this.requireAccount(actorId, ['admin']);
       if (!this.account(memberId)) throw new TeamError(404, '账号不存在。');
-      this.db.prepare('UPDATE employees SET role = ?, active = ? WHERE id = ?').run(newRole, Number(input.active), memberId);
+      this.db.prepare('UPDATE employees SET role = ?, active = ?, department_id = ? WHERE id = ?').run(newRole, Number(input.active), departmentId, memberId);
       if (!input.active) this.db.prepare('DELETE FROM sessions WHERE employee_id = ?').run(memberId);
     });
   }
@@ -274,18 +332,40 @@ export class TeamStore {
     const row = this.db.prepare('SELECT revision, data FROM workspace WHERE id = 1').get();
     const workspace = JSON.parse(row.data);
     const canManage = canManageProjects(account.role);
+    const departments = this.db.prepare('SELECT id, name FROM departments ORDER BY name').all();
+    const departmentName = (value) => departments.find((entry) => entry.id === value)?.name ?? '';
+
+    // 非管理员只看本部门：项目 → 任务 → 提取历史 逐层收窄
+    if (account.role !== 'admin') {
+      workspace.projects = workspace.projects.filter((project) => project.departmentId === account.departmentId);
+      const visible = new Set(workspace.projects.map((project) => project.id));
+      workspace.tasks = workspace.tasks.filter((task) => visible.has(task.projectId));
+      workspace.imports = workspace.imports.filter((entry) => visible.has(entry.projectId));
+    }
+
     let people = [];
     let members = [];
     if (canManage) {
-      people = this.db.prepare('SELECT id, name, username FROM employees WHERE active = 1 ORDER BY name, username').all();
-      if (account.role === 'admin') members = this.db.prepare('SELECT id, name, username, role, active FROM employees ORDER BY name, username').all();
+      if (account.role === 'admin') {
+        people = this.db.prepare('SELECT id, name, username, department_id AS departmentId FROM employees WHERE active = 1 ORDER BY name, username').all();
+        members = this.db.prepare('SELECT id, name, username, role, active, department_id AS departmentId FROM employees ORDER BY name, username').all()
+          .map((member) => ({ ...member, departmentName: departmentName(member.departmentId) }));
+      } else {
+        people = this.db.prepare('SELECT id, name, username, department_id AS departmentId FROM employees WHERE active = 1 AND department_id = ? ORDER BY name, username').all(account.departmentId);
+      }
     } else {
       workspace.tasks = workspace.tasks.filter((task) => task.assigneeId === account.id).map(({ source, ...task }) => task);
       const visibleProjects = new Set(workspace.tasks.map((task) => task.projectId));
       workspace.projects = workspace.projects.filter((project) => visibleProjects.has(project.id));
       workspace.imports = [];
     }
-    return { configured: true, user: account, revision: row.revision, workspace, people, members };
+
+    return {
+      configured: true,
+      user: { ...account, departmentName: departmentName(account.departmentId) },
+      revision: row.revision, workspace, people, members,
+      departments: canManage ? departments : [],
+    };
   }
 
   assignee(value) {
@@ -303,29 +383,42 @@ export class TeamStore {
       if (input.type === 'status') {
         const task = workspace.tasks.find((candidate) => candidate.id === id(input.id));
         if (!task || (!canManageProjects(actor.role) && task.assigneeId !== actor.id)) throw new TeamError(404, '待办不存在。');
+        this.assertDepartment(workspace, task.projectId, actor);
         if (typeof input.done !== 'boolean') throw new TeamError(400, '完成状态无效。');
         if (task.done === input.done) return;
         task.done = input.done;
         task.version += 1;
       } else {
         if (!canManageProjects(actor.role)) throw new TeamError(403, '当前角色没有此操作权限。');
-        this.manageWorkspace(workspace, input);
+        this.manageWorkspace(workspace, input, actor);
       }
       this.db.prepare('UPDATE workspace SET revision = revision + 1, data = ? WHERE id = 1').run(JSON.stringify(workspace));
     });
   }
 
-  manageWorkspace(workspace, input) {
+  // 部门边界：非管理员只能操作本部门的项目
+  assertDepartment(workspace, projectId, actor) {
+    if (actor.role === 'admin') return;
+    const project = workspace.projects.find((entry) => entry.id === projectId);
+    if (!project || project.departmentId !== actor.departmentId) throw new TeamError(403, '该内容属于其他部门。');
+  }
+
+  manageWorkspace(workspace, input, actor) {
     switch (input.type) {
       case 'project': {
         const project = cleanProject(input.project);
-        if (workspace.projects.some((entry) => entry.id === project.id || entry.name.toLowerCase() === project.name.toLowerCase())) {
-          throw new TeamError(409, '项目已存在。');
+        if (!project.departmentId) project.departmentId = actor.departmentId ?? '';
+        if (actor.role !== 'admin' && project.departmentId !== actor.departmentId) throw new TeamError(403, '只能在本部门创建项目。');
+        if (!project.departmentId || !this.db.prepare('SELECT 1 FROM departments WHERE id = ?').get(project.departmentId)) throw new TeamError(400, '部门不存在。');
+        if (workspace.projects.some((entry) => entry.id === project.id)) throw new TeamError(409, '项目已存在。');
+        if (workspace.projects.some((entry) => entry.departmentId === project.departmentId && entry.name.toLowerCase() === project.name.toLowerCase())) {
+          throw new TeamError(409, '本部门已有同名项目。');
         }
         workspace.projects.push(project);
         return;
       }
       case 'task': {
+        this.assertDepartment(workspace, input.task?.projectId, actor);
         const task = cleanTask(input.task, workspace, this.assignee(input.task?.assigneeId));
         const old = workspace.tasks.find((entry) => entry.id === task.id);
         if (old?.version !== input.task.version) throw new TeamError(409, '待办已更新，请重新打开后编辑。');
@@ -336,11 +429,13 @@ export class TeamStore {
       case 'delete': {
         const task = workspace.tasks.find((entry) => entry.id === id(input.id));
         if (!task || task.version !== input.version) throw new TeamError(409, '待办已更新，请重新打开。');
+        this.assertDepartment(workspace, task.projectId, actor);
         workspace.tasks = workspace.tasks.filter((entry) => entry.id !== task.id);
         return;
       }
       case 'import': {
         if (!Array.isArray(input.tasks) || !input.tasks.length || input.tasks.length > taskLimit) throw new TeamError(400, '请选择要保存的待办。');
+        this.assertDepartment(workspace, input.entry?.projectId, actor);
         const created = input.tasks.map((item) => ({ ...cleanTask(item, workspace, this.assignee(item?.assigneeId)), done: false, version: 1 }));
         const entry = cleanImport(input.entry, workspace, created);
         if (workspace.imports.some((old) => old.id === entry.id) || new Set(created.map((task) => task.id)).size !== created.length ||
@@ -352,5 +447,33 @@ export class TeamStore {
       default:
         throw new TeamError(400, '操作无效。');
     }
+  }
+
+  changeDepartment(actorId, input) {
+    this.requireAccount(actorId, ['admin']);
+    if (input.type === 'create') {
+      const name = text(input.name, 30, '部门名称', true);
+      if (this.db.prepare('SELECT 1 FROM departments WHERE name = ?').get(name)) throw new TeamError(409, '部门已存在。');
+      this.db.prepare('INSERT INTO departments (id, name) VALUES (?, ?)').run(randomUUID(), name);
+      return;
+    }
+    const departmentId = id(input.id);
+    if (input.type === 'rename') {
+      const name = text(input.name, 30, '部门名称', true);
+      if (this.db.prepare('SELECT 1 FROM departments WHERE name = ? AND id <> ?').get(name, departmentId)) throw new TeamError(409, '部门已存在。');
+      const result = this.db.prepare('UPDATE departments SET name = ? WHERE id = ?').run(name, departmentId);
+      if (!result.changes) throw new TeamError(404, '部门不存在。');
+      return;
+    }
+    if (input.type === 'delete') {
+      if (!this.db.prepare('SELECT 1 FROM departments WHERE id = ?').get(departmentId)) throw new TeamError(404, '部门不存在。');
+      const staff = this.db.prepare('SELECT COUNT(*) AS total FROM employees WHERE department_id = ?').get(departmentId).total;
+      const row = this.db.prepare('SELECT data FROM workspace WHERE id = 1').get();
+      const owners = JSON.parse(row.data).projects.filter((project) => project.departmentId === departmentId).length;
+      if (staff || owners) throw new TeamError(409, '该部门还有员工或项目，无法删除。');
+      this.db.prepare('DELETE FROM departments WHERE id = ?').run(departmentId);
+      return;
+    }
+    throw new TeamError(400, '部门操作无效。');
   }
 }

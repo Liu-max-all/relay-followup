@@ -275,15 +275,20 @@ export function ReviewDialog({ result, project, existingTasks, people, error, on
   );
 }
 
-export function ProjectDialog({ projects, error, onSave, onClose }) {
+export function ProjectDialog({ projects, departments = [], defaultDepartmentId, error, onSave, onClose }) {
   const [name, setName] = useState('');
-  const duplicate = projects.some((project) => project.name.toLowerCase() === name.trim().toLowerCase());
+  const [departmentId, setDepartmentId] = useState(defaultDepartmentId ?? departments[0]?.id ?? '');
+  const scoped = projects.filter((project) => !project.departmentId || project.departmentId === departmentId);
+  const duplicate = scoped.some((project) => project.name.toLowerCase() === name.trim().toLowerCase());
   return (
     <Dialog title="新建项目" icon={Folder} onClose={onClose}>
-      <form onSubmit={(event) => { event.preventDefault(); if (name.trim() && !duplicate) onSave(name.trim()); }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (name.trim() && !duplicate) onSave(name.trim(), departmentId); }}>
         <div className="dialog-body form-stack">
           <label className="field"><span>项目名称</span><input autoFocus required maxLength={30} value={name} onChange={(event) => setName(event.target.value)} placeholder="例如产品上线" /></label>
-          {duplicate && <p className="form-error" role="alert">已有同名项目。</p>}
+          {departments.length > 0 && <label className="field"><span>所属部门</span><select className="team-select" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
+            {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+          </select></label>}
+          {duplicate && <p className="form-error" role="alert">本部门已有同名项目。</p>}
           {error && <p className="form-error" role="alert">{error}</p>}
         </div>
         <div className="dialog-footer"><button className="button secondary" type="button" onClick={onClose}>取消</button><button className="button primary" type="submit" disabled={!name.trim() || duplicate}>创建项目</button></div>

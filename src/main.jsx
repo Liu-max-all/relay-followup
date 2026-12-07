@@ -9,7 +9,7 @@ import {
 import { isOverdue, parseDeadline, taskDeadline, todayInShanghai } from './deadlines.mjs';
 import { extractDemoTasks } from './extraction.mjs';
 import { canManageProjects, matchAssignee, roleLabels } from './roles.mjs';
-import { AccountDialog, MemberDialog, MemberPanel, TeamGate } from './team-access.jsx';
+import { AccountDialog, DepartmentDialog, MemberDialog, MemberPanel, TeamGate } from './team-access.jsx';
 import { loadWorkspace, needsReview, projectColors, storageKey } from './workspace.mjs';
 import './styles.css';
 
@@ -196,8 +196,8 @@ function App({ team }) {
     if (await save({ ...workspace, tasks: tasks.filter((task) => task.id !== id) }, '待办已删除', { type: 'delete', id, version })) close();
   }
 
-  async function addProject(name) {
-    const entry = { id: crypto.randomUUID(), name, color: projectColors[projects.length % projectColors.length] };
+  async function addProject(name, departmentId) {
+    const entry = { id: crypto.randomUUID(), name, color: projectColors[projects.length % projectColors.length], departmentId };
     if (!(await save({ ...workspace, projects: [...projects, entry] }, '项目已创建', { type: 'project', project: entry }))) return;
     openTasks(entry.id);
     close();
@@ -301,7 +301,7 @@ function App({ team }) {
           {team?.connectionError && <p className="connection-note" role="status">团队服务暂时无法连接。</p>}
           {isMembers ? (
             <><Hero title="员工权限" description="创建账号、分配角色，或停用员工登录。" history />
-              <MemberPanel members={team.members} user={user} onAdd={() => setDialog({ kind: 'member' })} onManage={(member) => setDialog({ kind: 'member', member })} /></>
+              <MemberPanel members={team.members} user={user} onAdd={() => setDialog({ kind: 'member' })} onManage={(member) => setDialog({ kind: 'member', member })} onDepartments={isAdmin ? () => setDialog({ kind: 'department' }) : undefined} /></>
           ) : isHistory ? (
             <><Hero title="提取历史" description="回看导入的会议记录、群聊原文和已保存的待办。" history /><ImportHistory entries={imports} projects={projects} onOpen={(entry) => setDialog({ kind: 'import', entry })} onBack={() => openTasks()} /></>
           ) : (
@@ -327,12 +327,13 @@ function App({ team }) {
       {dialog?.kind === 'task' && (canManage || tasks.some((task) => task.id === dialog.initial.id)) && <TaskDialog key={dialog.initial.id ?? 'new'}
         initial={canManage ? dialog.initial : tasks.find((task) => task.id === dialog.initial.id)} projects={projects} people={team?.people}
         readOnly={!canManage} error={submissionError} onClose={close} onSave={saveTask} onDelete={deleteTask} />}
-      {canManage && dialog?.kind === 'project' && <ProjectDialog projects={projects} error={submissionError} onClose={close} onSave={addProject} />}
+      {canManage && dialog?.kind === 'project' && <ProjectDialog projects={projects} departments={team?.departments} defaultDepartmentId={user?.departmentId} error={submissionError} onClose={close} onSave={addProject} />}
       {canManage && dialog?.kind === 'review' && pendingReview && <ReviewDialog result={pendingReview} project={projects.find(({ id }) => id === pendingReview.projectId)}
         existingTasks={tasks} people={team?.people} error={submissionError} onChange={updateReview} onClose={close} onSave={saveExtracted} />}
       {canManage && dialog?.kind === 'import' && <ImportDialog entry={dialog.entry} project={projects.find(({ id }) => id === dialog.entry.projectId)} onClose={close} />}
       {team && dialog?.kind === 'account' && <AccountDialog user={user} onSubmit={team.mutate} onClose={close} />}
-      {isAdmin && dialog?.kind === 'member' && <MemberDialog member={dialog.member} onSubmit={team.mutate} onClose={close} />}
+      {isAdmin && dialog?.kind === 'member' && <MemberDialog member={dialog.member} departments={team?.departments ?? []} onSubmit={team.mutate} onClose={close} />}
+      {isAdmin && dialog?.kind === 'department' && <DepartmentDialog departments={team?.departments ?? []} onSubmit={team.mutate} onClose={close} />}
       {dialog?.kind === 'search' && <SearchDialog tasks={tasks} projects={projects} onClose={close} onSelect={editTask} />}
       {team && canManage && dialog?.kind === 'report' && <InsightDialog report={report?.text} mode={report?.mode} note={report?.note} loading={reportBusy} error={reportError} onClose={close} onRetry={openReport} />}
       {notice && <div role="status" className={`toast ${notice.error ? 'toast-error' : ''}`}>{notice.error ? <ArrowUpRight size={18} /> : <CheckCircle2 size={18} />}<span>{notice.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={15} /></button></div>}
