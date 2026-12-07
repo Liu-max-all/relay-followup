@@ -364,7 +364,9 @@ export class TeamStore {
       configured: true,
       user: { ...account, departmentName: departmentName(account.departmentId) },
       revision: row.revision, workspace, people, members,
-      departments: canManage ? departments : [],
+      departments: canManage
+        ? (account.role === 'admin' ? departments : departments.filter((entry) => entry.id === account.departmentId))
+        : [],
     };
   }
 

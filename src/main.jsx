@@ -39,7 +39,21 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-function Sidebar({ projects, tasks, section, activeProject, isOpen, onClose, onTasks, onHistory, onProject, onNewProject, onMembers, user }) {
+function Sidebar({ projects, tasks, departments = [], section, activeProject, isOpen, onClose, onTasks, onHistory, onProject, onNewProject, onMembers, user }) {
+  const openTasksFor = (project) => tasks.filter((task) => task.projectId === project.id && !task.done).length;
+  const renderProject = (project) => {
+    const active = section === 'tasks' && activeProject === project.id;
+    return <button key={project.id} className={`nav-button project-nav-button ${active ? 'nav-active' : ''}`} onClick={() => onProject(project.id)} aria-current={active ? 'page' : undefined}>
+      <ProjectDot color={project.color} /><span>{project.name}</span><small>{openTasksFor(project)}</small>
+    </button>;
+  };
+  const groups = departments.length > 1
+    ? departments
+      .map((department) => ({ id: department.id, name: department.name, list: projects.filter((project) => project.departmentId === department.id) }))
+      .filter((group) => group.list.length > 0)
+    : [];
+  const unassigned = projects.filter((project) => !departments.some((department) => department.id === project.departmentId));
+  if (departments.length > 1 && unassigned.length) groups.push({ id: 'unassigned', name: '未分配部门', list: unassigned });
   return (
     <>
       {isOpen && <button className="mobile-backdrop" onClick={onClose} aria-label="关闭导航" />}
@@ -56,12 +70,12 @@ function Sidebar({ projects, tasks, section, activeProject, isOpen, onClose, onT
         </nav>
         <nav className="project-nav" aria-label="项目">
           <div className="nav-label project-label"><span>项目</span>{onNewProject && <button className="icon-button add-project" onClick={onNewProject} title="新建项目" aria-label="新建项目"><Plus size={16} /></button>}</div>
-          {projects.map((project) => {
-            const active = section === 'tasks' && activeProject === project.id;
-            return <button key={project.id} className={`nav-button project-nav-button ${active ? 'nav-active' : ''}`} onClick={() => onProject(project.id)} aria-current={active ? 'page' : undefined}>
-              <ProjectDot color={project.color} /><span>{project.name}</span><small>{tasks.filter((task) => task.projectId === project.id && !task.done).length}</small>
-            </button>;
-          })}
+          {groups.length
+            ? groups.map((group) => <div className="project-group" key={group.id}>
+              <div className="project-group-label"><span>{group.name}</span><small>{group.list.length}</small></div>
+              {group.list.map(renderProject)}
+            </div>)
+            : projects.map(renderProject)}
         </nav>
         <div className="sidebar-footer"><Database size={16} /><span><strong>{user ? '团队数据' : '本机保存'}</strong><small>{user ? '保存在本机服务中' : '记录保存在当前浏览器'}</small></span></div>
       </aside>
@@ -321,7 +335,7 @@ function App({ team }) {
 
   return (
     <div className="app-shell">
-      <Sidebar projects={projects} tasks={tasks} section={section} activeProject={project?.id ?? 'all'} user={user} isOpen={mobileNav}
+      <Sidebar projects={projects} tasks={tasks} departments={team?.departments ?? []} section={section} activeProject={project?.id ?? 'all'} user={user} isOpen={mobileNav}
         onClose={() => setMobileNav(false)} onTasks={() => openTasks()} onHistory={canManage ? openHistory : undefined} onProject={openTasks}
         onNewProject={canManage ? () => { setMobileNav(false); setDialog({ kind: 'project' }); } : undefined}
         onMembers={isAdmin ? () => { setMobileNav(false); setSection('members'); } : undefined} />
