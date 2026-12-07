@@ -6,8 +6,8 @@ import { sampleText } from '../src/workspace.mjs';
 test('the demo extracts actions and preserves quotes and missing fields', () => {
   const tasks = extractDemoTasks(sampleText);
   assert.deepEqual(tasks.map(({ title, owner, due }) => [title, owner, due]), [
-    ['发首页初稿', '小李', '周五前'],
-    ['补齐登录表单的校验文案', '王宁', '月底前'],
+    ['发首页初稿', '马丁', '周五前'],
+    ['补齐登录表单的校验文案', '李四', '月底前'],
     ['整理上线检查清单', '', ''],
   ]);
   assert.ok(tasks.every((task) => sampleText.includes(task.source)));

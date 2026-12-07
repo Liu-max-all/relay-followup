@@ -4,8 +4,8 @@ export const storageKey = 'relay-followup-workspace-v1';
 export const projectColors = ['violet', 'blue', 'peach', 'mint', 'pink'];
 
 export const sampleText = `【官网改版周会】
-小李周五前发首页初稿。
-王宁负责补齐登录表单的校验文案，月底前完成。
+马丁周五前发首页初稿。
+李四负责补齐登录表单的校验文案，月底前完成。
 待办：整理上线检查清单，负责人和截止时间待定。
 下次会议时间另行通知。`;
 
