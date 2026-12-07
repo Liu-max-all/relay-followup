@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
+  AlertTriangle, ArrowDown, ArrowUpRight, Building2, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
   Clock3, Copy, FileText, Folder, History, ListTodo, LoaderCircle, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X,
 } from 'lucide-react';
 import { taskDeadline } from './deadlines.mjs';
@@ -61,18 +61,21 @@ export function Metrics({ counts, filter, onFilter }) {
   );
 }
 
-export function TaskTable({ tasks, projects, title, today, overdueCount, editable, showAssignment, filter, sortByDue, onFilter, onSort, onToggle, onEdit }) {
+export function TaskTable({ tasks, projects, title, today, overdueCount, editable, showAssignment, filter, sortByDue, onFilter, onSort, onToggle, onEdit, onMoveProject, projectDepartment }) {
   return (
     <section className="card task-card" aria-labelledby="task-heading">
       <div className="card-header task-header">
-        <div className="card-heading"><h2 id="task-heading">待办列表</h2><p>{title} <span className="mid-dot">·</span> {tasks.length} 项{overdueCount > 0 && <span className="overdue-count"> · {overdueCount} 项逾期</span>}</p></div>
-        <label className="small-select">
-          <span className="sr-only">筛选待办状态</span><ListTodo size={15} />
-          <select value={filter} onChange={(event) => onFilter(event.target.value)}>
-            {filters.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
-          </select>
-          <ChevronDown size={13} />
-        </label>
+        <div className="card-heading"><h2 id="task-heading">待办列表</h2><p>{title} <span className="mid-dot">·</span> {tasks.length} 项{projectDepartment && <><span className="mid-dot">·</span>{projectDepartment}</>}{overdueCount > 0 && <span className="overdue-count"> · {overdueCount} 项逾期</span>}</p></div>
+        <div className="header-actions">
+          {onMoveProject && <button type="button" className="text-button" onClick={onMoveProject} title="把这个项目和它的待办移到其他部门"><Building2 size={14} /> 移动部门</button>}
+          <label className="small-select">
+            <span className="sr-only">筛选待办状态</span><ListTodo size={15} />
+            <select value={filter} onChange={(event) => onFilter(event.target.value)}>
+              {filters.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
+            </select>
+            <ChevronDown size={13} />
+          </label>
+        </div>
       </div>
       {tasks.length ? (
         <div className="table-scroll">
@@ -294,6 +297,30 @@ export function ProjectDialog({ projects, departments = [], defaultDepartmentId,
           {error && <p className="form-error" role="alert">{error}</p>}
         </div>
         <div className="dialog-footer"><button className="button secondary" type="button" onClick={onClose}>取消</button><button className="button primary" type="submit" disabled={!name.trim() || duplicate}>创建项目</button></div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function MoveProjectDialog({ project, departments, error, onSave, onClose }) {
+  const [departmentId, setDepartmentId] = useState(project.departmentId ?? departments[0]?.id ?? '');
+  const current = departments.find((department) => department.id === project.departmentId);
+  return (
+    <Dialog title="移动项目" description={project.name} icon={Building2} onClose={onClose}>
+      <form onSubmit={(event) => { event.preventDefault(); if (departmentId && departmentId !== project.departmentId) onSave(departmentId); }}>
+        <div className="dialog-body form-stack">
+          <p className="date-note">当前部门：{current?.name ?? '未分配'}。移动后，这个项目和它的全部待办只对新部门可见。</p>
+          <label className="field"><span>移动到</span>
+            <select className="team-select" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)}>
+              {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+            </select>
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+        </div>
+        <div className="dialog-footer">
+          <button type="button" className="button secondary" onClick={onClose}>取消</button>
+          <button type="submit" className="button primary" disabled={!departmentId || departmentId === project.departmentId}>确认移动</button>
+        </div>
       </form>
     </Dialog>
   );

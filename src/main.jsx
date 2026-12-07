@@ -4,7 +4,7 @@ import {
   ArrowUpRight, CheckCircle2, ChevronRight, Database, History, LayoutGrid, Menu, Plus, Search, Sparkles, UserRound, UsersRound, X,
 } from 'lucide-react';
 import {
-  Capture, Hero, ImportDialog, ImportHistory, InsightDialog, InsightStrip, Metrics, ProjectDialog, ProjectDot, ReviewDialog, SearchDialog, TaskDialog, TaskTable,
+  Capture, Hero, ImportDialog, ImportHistory, InsightDialog, InsightStrip, Metrics, MoveProjectDialog, ProjectDialog, ProjectDot, ReviewDialog, SearchDialog, TaskDialog, TaskTable,
 } from './components.jsx';
 import { isOverdue, parseDeadline, taskDeadline, todayInShanghai } from './deadlines.mjs';
 import { extractDemoTasks } from './extraction.mjs';
@@ -227,6 +227,13 @@ function App({ team }) {
     close();
   }
 
+  async function moveProject(departmentId) {
+    if (!project) return;
+    const entry = { ...project, departmentId };
+    if (!(await save({ ...workspace, projects: projects.map((item) => item.id === project.id ? entry : item) }, '项目已移动到新部门', { type: 'move-project', id: project.id, departmentId }))) return;
+    close();
+  }
+
   async function extract(useRules) {
     const text = record.trim();
     if (!canManage || !targetProject || !text || busy || pendingReview || !recordDate) return;
@@ -338,6 +345,8 @@ function App({ team }) {
               {canManage && <InsightStrip insights={team?.insights} />}
               <div className={canManage ? 'work-grid' : 'work-grid employee-grid'}>
                 <TaskTable title={project?.name || (canManage ? '全部项目' : '分配给我的任务')} tasks={visibleTasks} projects={projects} today={today} overdueCount={counts.overdue}
+                  projectDepartment={project ? (team?.departments ?? []).find((department) => department.id === project.departmentId)?.name : undefined}
+                  onMoveProject={isAdmin && project ? () => setDialog({ kind: 'move-project' }) : undefined}
                   editable={canManage} showAssignment={Boolean(team && canManage)} filter={filter} sortByDue={sortByDue} onFilter={setFilter} onSort={() => setSortByDue((current) => !current)} onToggle={toggleTask} onEdit={editTask} />
                 {canManage && <Capture text={record} projectId={pendingReview?.projectId ?? targetProject?.id ?? ''} projects={projects} model={runtime.model}
                   busy={busy} pendingCount={pendingReview?.tasks.length ?? 0} error={extractionError} sourceInput={sourceInput} recordDate={recordDate}
@@ -358,6 +367,7 @@ function App({ team }) {
       {team && dialog?.kind === 'account' && <AccountDialog user={user} onSubmit={team.mutate} onClose={close} />}
       {isAdmin && dialog?.kind === 'member' && <MemberDialog member={dialog.member} departments={team?.departments ?? []} onSubmit={team.mutate} onClose={close} />}
       {isAdmin && dialog?.kind === 'department' && <DepartmentDialog departments={team?.departments ?? []} onSubmit={team.mutate} onClose={close} />}
+      {isAdmin && dialog?.kind === 'move-project' && project && <MoveProjectDialog project={project} departments={team?.departments ?? []} error={submissionError} onSave={moveProject} onClose={close} />}
       {dialog?.kind === 'search' && <SearchDialog tasks={tasks} projects={projects} onClose={close} onSelect={editTask} />}
       {team && canManage && dialog?.kind === 'report' && <InsightDialog report={report?.text} mode={report?.mode} note={report?.note} loading={reportBusy} error={reportError} onClose={close} onRetry={openReport} />}
       {notice && <div role="status" className={`toast ${notice.error ? 'toast-error' : ''}`}>{notice.error ? <ArrowUpRight size={18} /> : <CheckCircle2 size={18} />}<span>{notice.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={15} /></button></div>}

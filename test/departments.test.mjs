@@ -76,6 +76,25 @@ test('employees only receive their own assigned tasks inside their department', 
   assert.deepEqual(other.workspace.projects, []);
 });
 
+test('an admin can move a project and its tasks to another department', async (t) => {
+  const { store, admin, dev, market } = await seeded(t);
+  const devLead = await add(store, admin.id, 'manager', 'devlead', '研发主管', dev.id);
+  const marketLead = await add(store, admin.id, 'manager', 'marketlead', '市场主管', market.id);
+
+  store.applyAction(admin.id, { type: 'project', project: { id: 'p-dev', name: '研发项目', color: 'violet', departmentId: dev.id } });
+  store.applyAction(admin.id, { type: 'task', task: { id: 't-dev', title: '研发任务', projectId: 'p-dev', dueDate: '' } });
+
+  assert.deepEqual(store.view(devLead).workspace.projects.map((project) => project.id), ['p-dev']);
+  assert.deepEqual(store.view(marketLead).workspace.projects, []);
+
+  store.applyAction(admin.id, { type: 'move-project', id: 'p-dev', departmentId: market.id });
+
+  assert.deepEqual(store.view(devLead).workspace.projects, []);
+  assert.deepEqual(store.view(marketLead).workspace.projects.map((project) => project.id), ['p-dev']);
+  assert.deepEqual(store.view(marketLead).workspace.tasks.map((task) => task.id), ['t-dev']);
+  assert.throws(() => store.applyAction(devLead.id, { type: 'move-project', id: 'p-dev', departmentId: dev.id }), { status: 403 });
+});
+
 test('a department holding members or projects cannot be deleted', async (t) => {
   const { store, admin, dev } = await seeded(t);
   await add(store, admin.id, 'employee', 'devstaff', '研发小李', dev.id);

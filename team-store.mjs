@@ -444,6 +444,16 @@ export class TeamStore {
         workspace.imports.unshift(entry);
         return;
       }
+      case 'move-project': {
+        if (actor.role !== 'admin') throw new TeamError(403, '只有管理员可以调整项目所属部门。');
+        const project = workspace.projects.find((entry) => entry.id === id(input.id));
+        if (!project) throw new TeamError(404, '项目不存在。');
+        const target = id(input.departmentId);
+        if (!this.db.prepare('SELECT 1 FROM departments WHERE id = ?').get(target)) throw new TeamError(400, '部门不存在。');
+        if (project.departmentId === target) return;
+        project.departmentId = target;
+        return;
+      }
       default:
         throw new TeamError(400, '操作无效。');
     }
