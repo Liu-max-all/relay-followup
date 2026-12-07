@@ -15,6 +15,30 @@ import './styles.css';
 
 const runtime = globalThis.relayRuntime ?? { server: false, model: false };
 
+// 兜底：任何渲染异常都不应该变成白屏
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return <main className="team-loading">
+        <Sparkles size={23} />
+        <h1>Relay</h1>
+        <p>页面渲染出错了：{this.state.error.message || '未知错误'}</p>
+        <button type="button" className="button primary" onClick={() => window.location.reload()}>刷新重试</button>
+      </main>;
+    }
+    return this.props.children;
+  }
+}
+
 function Sidebar({ projects, tasks, section, activeProject, isOpen, onClose, onTasks, onHistory, onProject, onNewProject, onMembers, user }) {
   return (
     <>
@@ -174,7 +198,7 @@ function App({ team }) {
   }
 
   function newTask() {
-    setDialog({ kind: 'task', initial: { title: '', owner: '', assigneeId: '', due: '', dueDate: '', projectId: project?.id ?? targetProject.id, done: false } });
+    setDialog({ kind: 'task', initial: { title: '', owner: '', assigneeId: '', due: '', dueDate: '', projectId: project?.id ?? targetProject?.id ?? '', done: false } });
   }
 
   async function saveTask(draft) {
@@ -315,7 +339,7 @@ function App({ team }) {
               <div className={canManage ? 'work-grid' : 'work-grid employee-grid'}>
                 <TaskTable title={project?.name || (canManage ? '全部项目' : '分配给我的任务')} tasks={visibleTasks} projects={projects} today={today} overdueCount={counts.overdue}
                   editable={canManage} showAssignment={Boolean(team && canManage)} filter={filter} sortByDue={sortByDue} onFilter={setFilter} onSort={() => setSortByDue((current) => !current)} onToggle={toggleTask} onEdit={editTask} />
-                {canManage && <Capture text={record} projectId={pendingReview?.projectId ?? targetProject.id} projects={projects} model={runtime.model}
+                {canManage && <Capture text={record} projectId={pendingReview?.projectId ?? targetProject?.id ?? ''} projects={projects} model={runtime.model}
                   busy={busy} pendingCount={pendingReview?.tasks.length ?? 0} error={extractionError} sourceInput={sourceInput} recordDate={recordDate}
                   onText={(value) => { setRecord(value); setExtractionError(null); }} onProject={setCaptureProject} onDate={setRecordDate} onExtract={extract}
                   onReview={() => setDialog({ kind: 'review' })} onDiscard={() => setPendingReview(null)} />}
@@ -341,6 +365,8 @@ function App({ team }) {
   );
 }
 
-createRoot(document.getElementById('root')).render(runtime.team
-  ? <TeamGate>{(team) => <App key={team.user.id + ':' + team.user.role} team={team} />}</TeamGate>
-  : <App />);
+createRoot(document.getElementById('root')).render(
+  <ErrorBoundary>{runtime.team
+    ? <TeamGate>{(team) => <App key={team.user.id + ':' + team.user.role} team={team} />}</TeamGate>
+    : <App />}</ErrorBoundary>,
+);

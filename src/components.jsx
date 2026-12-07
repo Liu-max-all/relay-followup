@@ -118,7 +118,7 @@ export function TaskTable({ tasks, projects, title, today, overdueCount, editabl
 
 export function Capture({ text, projectId, projects, model, busy, pendingCount, error, onText, onProject, onExtract, sourceInput, recordDate, onDate, onReview, onDiscard }) {
   const frozen = busy || pendingCount > 0;
-  const canExtract = !frozen && Boolean(text.trim() && recordDate);
+  const canExtract = !frozen && Boolean(text.trim() && recordDate && projectId);
   return (
     <section className="card capture-card" aria-labelledby="capture-heading">
       <div className="card-header capture-header">
@@ -138,7 +138,8 @@ export function Capture({ text, projectId, projects, model, busy, pendingCount, 
         <div className="length-counter">{text.length.toLocaleString('zh-CN')} / {inputLimit.toLocaleString('zh-CN')}</div>
         <div className="field-pair capture-fields">
           <label className="field"><span>保存到项目</span>
-            <span className="select-frame"><Folder size={15} /><select value={projectId} onChange={(event) => onProject(event.target.value)} disabled={frozen}>
+            <span className="select-frame"><Folder size={15} /><select value={projectId} onChange={(event) => onProject(event.target.value)} disabled={frozen || !projects.length}>
+              {!projects.length && <option value="">暂无项目</option>}
               {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select><ChevronDown size={14} /></span>
           </label>
@@ -147,6 +148,7 @@ export function Capture({ text, projectId, projects, model, busy, pendingCount, 
           </label>
         </div>
         {error && <p className="form-error" role="alert">{error.message}</p>}
+        {!projects.length && <p className="date-note">当前部门还没有项目，请先在左侧新建一个项目，再提取待办。</p>}
         {pendingCount ? <div className="pending-review">
           <button className="button primary extract-button" type="button" onClick={onReview}><ListTodo size={17} /> 核对 {pendingCount} 条提取结果</button>
           <button className="text-button" type="button" onClick={onDiscard}>放弃这次结果</button>
