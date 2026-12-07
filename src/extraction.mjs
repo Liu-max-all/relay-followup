@@ -150,3 +150,56 @@ export async function requestDeepSeek(text, { apiKey, model = 'deepseek-flash', 
   }
   return validateModelTasks(payload, text);
 }
+
+// 生成团队周报：纯文本输出，不做 JSON 解析；失败时按同样的错误码抛出，由调用方降级。
+// 注意：deepseek-flash 会先输出推理内容，token 预算太小会导致正文为空（finish_reason=length），
+// 所以这里给足 2000，并在被截断时自动重试一次。
+export async function requestInsightReport(prompt, { apiKey, model = 'deepseek-flash', fetcher = fetch }) {
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await requestInsightOnce(prompt, { apiKey, model, fetcher });
+    } catch (error) {
+      if (!(error instanceof ModelExtractionError)) throw error;
+      const retryable = error.code === 'incomplete' || error.code === 'invalid_result';
+      if (!retryable || attempt === 1) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+async function requestInsightOnce(prompt, { apiKey, model, fetcher }) {
+  const signal = AbortSignal.timeout(25000);
+  try {
+    const response = await fetcher('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        max_tokens: 2000,
+        messages: [
+          { role: 'system', content: '你是一个严谨的项目管理助理，只根据给定数据总结，不推测、不编造。' },
+          { role: 'user', content: prompt },
+        ],
+      }),
+    });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new ModelExtractionError(modelErrorCodes.get(response.status) ?? 'service');
+    }
+    const data = await response.json();
+    const choice = data?.choices?.[0];
+    if (choice?.finish_reason === 'length') throw new ModelExtractionError('incomplete');
+    const content = choice?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) throw new ModelExtractionError('invalid_result');
+    return content.trim().slice(0, 2000);
+  } catch (error) {
+    if (error instanceof ModelExtractionError) throw error;
+    if (signal.aborted || error.name === 'TimeoutError') throw new ModelExtractionError('timeout');
+    if (error instanceof TypeError || error.name === 'AbortError') throw new ModelExtractionError('network');
+    throw error;
+  }
+}

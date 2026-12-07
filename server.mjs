@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractDemoTasks, inputLimit, ModelExtractionError, requestDeepSeek } from './src/extraction.mjs';
+import { extractDemoTasks, inputLimit, ModelExtractionError, requestDeepSeek, requestInsightReport } from './src/extraction.mjs';
+import { buildReportPrompt, computeInsights, fallbackReport } from './src/insights.mjs';
+import { canManageProjects } from './src/roles.mjs';
 import { TeamError, TeamStore, sessionMaxAge } from './team-store.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
@@ -23,6 +25,12 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(value));
+}
+
+// 只给能管理项目的人附上团队洞察；员工视角不返回全团队统计。
+function withInsights(view) {
+  if (!view?.user || !canManageProjects(view.user.role)) return view;
+  return { ...view, insights: computeInsights(view.workspace, view.people, new Date()) };
 }
 
 async function parseBody(req, limit = 65536) {
@@ -65,7 +73,7 @@ function checkLoginRate(remote) {
 
 async function handleTeam(req, res, path) {
   const token = sessionToken(req);
-  if (path === '/api/team/session' && req.method === 'GET') return json(res, 200, team.view(team.authenticate(token)));
+  if (path === '/api/team/session' && req.method === 'GET') return json(res, 200, withInsights(team.view(team.authenticate(token))));
   if (req.method !== 'POST') return json(res, 404, { error: '找不到该接口。' });
   if (path === '/api/team/logout') {
     await parseBody(req);
@@ -82,7 +90,7 @@ async function handleTeam(req, res, path) {
     team.signOut(token);
     loginAttempts.delete(remote);
     setSession(res, newToken);
-    return json(res, 200, team.view(team.authenticate(newToken)));
+    return json(res, 200, withInsights(team.view(team.authenticate(newToken))));
   }
 
   if (!['/api/team/actions', '/api/team/members', '/api/team/password'].includes(path)) return json(res, 404, { error: '找不到该接口。' });
@@ -93,11 +101,11 @@ async function handleTeam(req, res, path) {
   if (path.endsWith('/password')) {
     const newToken = await team.changePassword(account.id, body);
     setSession(res, newToken);
-    return json(res, 200, team.view(team.authenticate(newToken)));
+    return json(res, 200, withInsights(team.view(team.authenticate(newToken))));
   }
   if (path.endsWith('/members')) await team.changeMember(account.id, body);
   else team.applyAction(account.id, body);
-  return json(res, 200, team.view(team.authenticate(token)));
+  return json(res, 200, withInsights(team.view(team.authenticate(token))));
 }
 
 const server = createServer(async (req, res) => {
@@ -134,6 +142,28 @@ const server = createServer(async (req, res) => {
         }
         throw error;
       }
+    }
+
+    if (path === '/api/insights' && req.method === 'POST') {
+      const account = team.authenticate(sessionToken(req));
+      if (!account) throw new TeamError(401, '请先登录。');
+      team.requireAccount(account.id, ['admin', 'manager']);
+      const view = team.view(account);
+      const insights = computeInsights(view.workspace, view.people, new Date());
+      let report = '';
+      let mode = 'rules';
+      let note = apiKey ? '' : '未配置 DeepSeek 密钥，已使用本地统计生成。';
+      if (apiKey) {
+        try {
+          report = await requestInsightReport(buildReportPrompt(insights), { apiKey, model });
+          mode = 'model';
+        } catch (error) {
+          if (!(error instanceof ModelExtractionError)) throw error;
+          note = '模型暂时不可用，已改用本地统计生成。';
+        }
+      }
+      if (!report) report = fallbackReport(insights);
+      return json(res, 200, { report, mode, insights, note });
     }
 
     if (path.startsWith('/api/')) return json(res, 404, { error: '找不到该接口。' });

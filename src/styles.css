@@ -384,3 +384,23 @@ kbd { margin-left: auto; font-family: inherit; font-size: 10px; line-height: 19p
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* 团队洞察：风险条与周报 */
+.hero-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 13px; }
+.hero-actions .hero-action { margin-top: 0; }
+.hero-action.ghost { border: 1px solid #b9cfaa80; background: #f8fbf30f; color: #e8f3c9; }
+.hero-action.ghost:hover { background: #f8fbf322; }
+
+.insight-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.insight-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; background: #fdfefb; color: var(--muted); font-size: 12px; font-weight: 620; }
+.insight-chip.alert { border-color: #edc9c1; background: #fdf1ee; color: #8c3a2c; }
+.insight-chip.warn { border-color: #ecdcb6; background: #fdf7e9; color: #7d5a1f; }
+.insight-chip.info { border-color: #c9ddea; background: #eff6fb; color: #2f5d7d; }
+.insight-chip.ok { border-color: #cfe3c6; background: #f1f8ec; color: #2f6b48; }
+
+.insight-report { margin: 0; padding: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: .9375rem; line-height: 1.78; color: var(--text); max-height: 52vh; overflow: auto; }
+
+@media (max-width: 720px) {
+  .insight-strip { margin-bottom: 14px; }
+  .insight-chip { font-size: 11px; padding: 6px 9px; }
+}

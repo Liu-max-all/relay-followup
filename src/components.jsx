@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  ArrowDown, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
-  Clock3, FileText, Folder, History, ListTodo, LoaderCircle, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X,
+  AlertTriangle, ArrowDown, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronDown, CircleHelp, ClipboardList,
+  Clock3, Copy, FileText, Folder, History, ListTodo, LoaderCircle, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X,
 } from 'lucide-react';
 import { taskDeadline } from './deadlines.mjs';
 import { findDuplicateTask } from './duplicates.mjs';
@@ -21,14 +21,17 @@ export function ProjectDot({ color }) {
   return <span className={`project-dot ${color || 'violet'}`} aria-hidden="true" />;
 }
 
-export function Hero({ title, description, history = false, captureLabel = '从记录提取', onCapture }) {
+export function Hero({ title, description, history = false, captureLabel = '从记录提取', onCapture, onReport }) {
   return (
     <section className={`hero${history ? ' hero-history' : ''}`}>
       <div className="hero-content">
         {!history && <div className="hero-label"><Sparkles size={14} /> AI 项目跟进助手</div>}
         <h1>{title}</h1>
         <p>{description}</p>
-        {onCapture && <button className="hero-action" type="button" onClick={onCapture}>{captureLabel} <Sparkles size={15} /></button>}
+        {(onCapture || onReport) && <div className="hero-actions">
+          {onCapture && <button className="hero-action" type="button" onClick={onCapture}>{captureLabel} <Sparkles size={15} /></button>}
+          {onReport && <button className="hero-action ghost" type="button" onClick={onReport}>生成本周周报 <FileText size={15} /></button>}
+        </div>}
       </div>
       {!history && <div className="hero-visual" aria-hidden="true">
         <span className="hero-orbit orbit-one" /><span className="hero-orbit orbit-two" />
@@ -327,6 +330,55 @@ export function SearchDialog({ tasks, projects, onClose, onSelect }) {
         <label className="search-frame"><Search size={17} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="输入事项、项目或负责人" aria-label="搜索关键词" /></label>
         {results.length ? <ul className="search-results">{results.map((task) => <li key={task.id}><button type="button" onClick={() => onSelect(task)}><span>{task.title}</span><ArrowDown size={15} /></button></li>)}</ul> : <p className="search-empty">没有找到匹配的待办。</p>}
       </form>
+    </Dialog>
+  );
+}
+
+const insightIcons = { alert: AlertTriangle, warn: Clock3, info: UserRound, ok: CheckCircle2 };
+
+// 顶部风险条：数据由服务端计算，未登录或没有数据时不显示。
+export function InsightStrip({ insights }) {
+  if (!insights?.totals) return null;
+  const { totals, load } = insights;
+  const chips = [];
+  if (totals.overdue) chips.push({ tone: 'alert', text: `${totals.overdue} 条已逾期` });
+  if (totals.dueSoon) chips.push({ tone: 'warn', text: `${totals.dueSoon} 条 3 天内到期` });
+  if (load.length) chips.push({ tone: 'info', text: `负载最高：${load[0].name} ${load[0].open} 条` });
+  if (!chips.length) chips.push({ tone: 'ok', text: '当前没有逾期任务' });
+  return (
+    <div className="insight-strip" aria-label="团队风险提示">
+      {chips.map(({ tone, text }) => {
+        const Icon = insightIcons[tone];
+        return <span className={`insight-chip ${tone}`} key={text}><Icon size={14} />{text}</span>;
+      })}
+    </div>
+  );
+}
+
+export function InsightDialog({ report, mode, note, loading, error, onClose, onRetry }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <Dialog title="本周团队周报" description="根据当前待办统计生成，可复制后发到群里。" icon={FileText} onClose={onClose} wide>
+      <div className="dialog-body">
+        {loading && <p className="date-note">正在汇总…</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {report && <pre className="insight-report">{report}</pre>}
+        {report && !loading && !error && <p className="date-note">{note || (mode === 'model' ? '由 DeepSeek 撰写，数字来自本地统计。' : '由本地规则生成。')}</p>}
+      </div>
+      <div className="dialog-footer">
+        {error && onRetry && <button type="button" className="button secondary" onClick={onRetry}>重试</button>}
+        <button type="button" className="button secondary" onClick={copy} disabled={!report}>{copied ? '已复制' : <><Copy size={15} /> 复制</>}</button>
+        <button type="button" className="button primary" onClick={onClose}>关闭</button>
+      </div>
     </Dialog>
   );
 }

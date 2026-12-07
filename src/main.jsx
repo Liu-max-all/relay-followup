@@ -4,7 +4,7 @@ import {
   ArrowUpRight, CheckCircle2, ChevronRight, Database, History, LayoutGrid, Menu, Plus, Search, Sparkles, UserRound, UsersRound, X,
 } from 'lucide-react';
 import {
-  Capture, Hero, ImportDialog, ImportHistory, Metrics, ProjectDialog, ProjectDot, ReviewDialog, SearchDialog, TaskDialog, TaskTable,
+  Capture, Hero, ImportDialog, ImportHistory, InsightDialog, InsightStrip, Metrics, ProjectDialog, ProjectDot, ReviewDialog, SearchDialog, TaskDialog, TaskTable,
 } from './components.jsx';
 import { isOverdue, parseDeadline, taskDeadline, todayInShanghai } from './deadlines.mjs';
 import { extractDemoTasks } from './extraction.mjs';
@@ -79,6 +79,9 @@ function App({ team }) {
   const [dialog, setDialog] = useState(null);
   const [pendingReview, setPendingReview] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [report, setReport] = useState(null);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState('');
   const [submissionError, setSubmissionError] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
   const sourceInput = useRef(null);
@@ -238,6 +241,23 @@ function App({ team }) {
     }
   }
 
+  async function openReport() {
+    setDialog({ kind: 'report' });
+    if (report || reportBusy) return;
+    setReportBusy(true);
+    setReportError('');
+    try {
+      const response = await fetch('/api/insights', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result?.error || '生成失败，请稍后再试。');
+      setReport({ text: result.report, mode: result.mode, note: result.note });
+    } catch (error) {
+      setReportError(error.message);
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
   function updateReview(index, field, value) {
     const fields = { [field]: value };
     if (team && field === 'owner') fields.assigneeId = matchAssignee(team.people, value);
@@ -288,8 +308,10 @@ function App({ team }) {
             <>
               <Hero title={project?.name || (canManage ? '项目待办' : '我的待办')}
                 description={canManage ? '把群聊和会议记录里的行动项，变成可跟进的项目待办。' : '查看分配给你的任务、截止日期和完成状态。'}
-                captureLabel={pendingReview ? '继续核对' : '从记录提取'} onCapture={canManage ? () => pendingReview ? setDialog({ kind: 'review' }) : sourceInput.current?.focus() : undefined} />
+                captureLabel={pendingReview ? '继续核对' : '从记录提取'} onCapture={canManage ? () => pendingReview ? setDialog({ kind: 'review' }) : sourceInput.current?.focus() : undefined}
+                onReport={team && canManage ? openReport : undefined} />
               <Metrics counts={counts} filter={filter} onFilter={setFilter} />
+              {canManage && <InsightStrip insights={team?.insights} />}
               <div className={canManage ? 'work-grid' : 'work-grid employee-grid'}>
                 <TaskTable title={project?.name || (canManage ? '全部项目' : '分配给我的任务')} tasks={visibleTasks} projects={projects} today={today} overdueCount={counts.overdue}
                   editable={canManage} showAssignment={Boolean(team && canManage)} filter={filter} sortByDue={sortByDue} onFilter={setFilter} onSort={() => setSortByDue((current) => !current)} onToggle={toggleTask} onEdit={editTask} />
@@ -312,6 +334,7 @@ function App({ team }) {
       {team && dialog?.kind === 'account' && <AccountDialog user={user} onSubmit={team.mutate} onClose={close} />}
       {isAdmin && dialog?.kind === 'member' && <MemberDialog member={dialog.member} onSubmit={team.mutate} onClose={close} />}
       {dialog?.kind === 'search' && <SearchDialog tasks={tasks} projects={projects} onClose={close} onSelect={editTask} />}
+      {team && canManage && dialog?.kind === 'report' && <InsightDialog report={report?.text} mode={report?.mode} note={report?.note} loading={reportBusy} error={reportError} onClose={close} onRetry={openReport} />}
       {notice && <div role="status" className={`toast ${notice.error ? 'toast-error' : ''}`}>{notice.error ? <ArrowUpRight size={18} /> : <CheckCircle2 size={18} />}<span>{notice.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={15} /></button></div>}
     </div>
   );
